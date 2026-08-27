@@ -1,0 +1,1613 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Keyboard Layout Switcher keyboard policy concept</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: oklch(92% 0.008 76);
+      --ink-soft: oklch(73% 0.012 76);
+      --ink-faint: oklch(55% 0.012 76);
+      --desktop: oklch(17% 0.009 65);
+      --surface: oklch(20% 0.008 65);
+      --surface-raised: oklch(24% 0.009 65);
+      --surface-selected: oklch(31% 0.01 65);
+      --surface-hover: oklch(27% 0.01 65);
+      --line: oklch(34% 0.012 65);
+      --line-soft: oklch(27% 0.009 65);
+      --accent: oklch(73% 0.17 60);
+      --accent-soft: oklch(30% 0.06 60);
+      --ok: oklch(76% 0.13 147);
+      --danger: oklch(68% 0.18 28);
+      --shadow: oklch(8% 0.005 65 / 0.58);
+      --mono: "JetBrains Mono", "Iosevka", "IBM Plex Mono", ui-monospace, monospace;
+      --ease: cubic-bezier(.16, 1, .3, 1);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { min-height: 100%; }
+
+    body {
+      margin: 0;
+      min-width: 1040px;
+      min-height: 760px;
+      overflow: hidden;
+      background: var(--desktop);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 14px;
+    }
+
+    button, select { font: inherit; }
+
+    button {
+      color: inherit;
+      border: 0;
+    }
+
+    .desktop {
+      position: relative;
+      min-height: 100vh;
+      overflow: hidden;
+      background-color: var(--desktop);
+      background-image:
+        radial-gradient(circle at 74% 22%, oklch(27% 0.018 65 / 0.52), transparent 31%),
+        radial-gradient(circle at 26% 86%, oklch(11% 0.014 65 / 0.42), transparent 34%);
+    }
+
+    .grain {
+      position: absolute;
+      inset: 0;
+      opacity: .13;
+      pointer-events: none;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.28'/%3E%3C/svg%3E");
+    }
+
+    .topbar {
+      position: relative;
+      z-index: 5;
+      height: 42px;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      padding: 0 24px;
+      background: oklch(14% 0.008 65 / .9);
+      border-bottom: 1px solid oklch(35% 0.01 65 / .28);
+      box-shadow: 0 9px 24px oklch(8% 0.005 65 / .16);
+      user-select: none;
+    }
+
+    .bar-left, .bar-center, .bar-right {
+      position: absolute;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .bar-left { left: 22px; }
+    .bar-center { left: 50%; transform: translateX(-50%); }
+    .bar-right { right: 22px; }
+
+    .bar-item {
+      position: relative;
+      height: 100%;
+      display: grid;
+      place-items: center;
+      min-width: 34px;
+      padding: 0 8px;
+      color: var(--ink-soft);
+      background: transparent;
+      letter-spacing: .02em;
+      cursor: default;
+    }
+
+    .bar-item.clock { min-width: 192px; color: var(--ink); }
+
+    .layout-button {
+      cursor: pointer;
+      transition: color 160ms ease-out, background 160ms ease-out;
+    }
+
+    .layout-button:hover { background: var(--surface-raised); color: var(--ink); }
+
+    .layout-button[aria-expanded="true"] { color: var(--ink); }
+
+    .layout-button[aria-expanded="true"]::after {
+      content: "";
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 0;
+      height: 2px;
+      background: var(--accent);
+    }
+
+    .workspace-dots { display: flex; gap: 6px; padding: 0 7px; }
+    .workspace-dots span { width: 5px; height: 5px; background: var(--ink-faint); }
+    .workspace-dots span:first-child { width: 16px; background: var(--ink); }
+
+    .window-layer {
+      position: absolute;
+      inset: 76px 46px 84px;
+      display: grid;
+      grid-template-columns: minmax(380px, .78fr) minmax(520px, 1.22fr);
+      gap: 22px;
+    }
+
+    .demo-window {
+      position: relative;
+      overflow: hidden;
+      background: oklch(16% 0.009 65 / .78);
+      border: 1px solid var(--line-soft);
+      box-shadow: 0 24px 70px oklch(8% 0.006 65 / .22);
+      opacity: .52;
+      transform: scale(.985);
+      transition: opacity 260ms var(--ease), transform 260ms var(--ease), border-color 260ms var(--ease);
+      cursor: pointer;
+    }
+
+    .demo-window.focused {
+      opacity: .82;
+      transform: scale(1);
+      border-color: oklch(57% 0.11 60);
+    }
+
+    .window-titlebar {
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 13px;
+      border-bottom: 1px solid var(--line-soft);
+      color: var(--ink-faint);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .12em;
+    }
+
+    .window-controls { display: flex; gap: 6px; }
+    .window-controls i { width: 7px; height: 7px; border: 1px solid var(--ink-faint); }
+
+    .terminal-copy {
+      padding: 25px;
+      color: oklch(72% 0.04 140);
+      line-height: 1.85;
+      font-size: 12px;
+    }
+
+    .terminal-copy .muted { color: var(--ink-faint); }
+    .terminal-copy .path { color: oklch(76% 0.1 78); }
+
+    .game-art {
+      position: absolute;
+      inset: 36px 0 0;
+      display: grid;
+      place-items: center;
+      background:
+        linear-gradient(136deg, oklch(17% 0.035 158 / .8), oklch(14% 0.01 65 / .9)),
+        repeating-linear-gradient(0deg, transparent 0 34px, oklch(70% 0.11 152 / .05) 35px 36px);
+    }
+
+    .game-mark {
+      display: grid;
+      place-items: center;
+      width: 196px;
+      height: 116px;
+      border: 1px solid oklch(67% 0.16 145 / .45);
+      color: oklch(80% 0.18 145);
+      letter-spacing: .22em;
+      text-align: center;
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    .panel-wrap {
+      position: absolute;
+      z-index: 12;
+      top: 48px;
+      left: 50%;
+      width: 500px;
+      transform: translate(-50%, 0);
+      transform-origin: top center;
+      opacity: 1;
+      transition: opacity 180ms ease-out, transform 260ms var(--ease);
+    }
+
+    .panel-wrap.closed {
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, -8px) scale(.985);
+    }
+
+    .panel {
+      overflow: hidden;
+      background: var(--surface);
+      border: 2px solid var(--accent);
+      box-shadow: 0 28px 68px var(--shadow);
+    }
+
+    .panel-scroll {
+      max-height: calc(100vh - 138px);
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--surface-selected) transparent;
+    }
+
+    .hero {
+      min-height: 96px;
+      display: grid;
+      grid-template-columns: 44px 1fr auto;
+      align-items: center;
+      gap: 14px;
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .hero-icon {
+      width: 38px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      border: 1px solid var(--ink-soft);
+      font-size: 18px;
+    }
+
+    .eyebrow {
+      margin: 0 0 4px;
+      color: var(--ink-faint);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: .01em;
+    }
+
+    .hero p {
+      margin: 5px 0 0;
+      color: var(--ink-soft);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .layout-code {
+      min-width: 38px;
+      height: 31px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--ink-faint);
+      color: var(--ink);
+      font-weight: 700;
+      letter-spacing: .04em;
+    }
+
+    .layout-code.rule { border-color: var(--accent); color: var(--accent); }
+
+    .rule-active-strip {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 22px;
+      background: var(--accent-soft);
+      border-bottom: 1px solid oklch(50% 0.09 60 / .5);
+      color: oklch(85% 0.09 65);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .rule-active-strip.visible { display: flex; }
+    .pulse-dot { width: 7px; height: 7px; background: var(--accent); }
+
+    .keyboard-target {
+      display: none;
+      position: relative;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .keyboard-target.visible { display: block; }
+
+    .keyboard-picker-button {
+      width: 100%;
+      min-height: 49px;
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 11px;
+      background: var(--surface-raised);
+      border: 1px solid var(--line);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .keyboard-picker-button:hover { border-color: var(--ink-faint); }
+    .keyboard-picker-button[aria-expanded="true"] { border-color: var(--accent); }
+    .keyboard-picker-copy { min-width: 0; }
+    .keyboard-picker-label { display: block; color: var(--ink-faint); font-size: 9px; letter-spacing: .11em; text-transform: uppercase; }
+    .keyboard-picker-name { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+    .keyboard-picker-layout { color: var(--accent); font-size: 11px; font-weight: 700; }
+    .keyboard-picker-chevron { color: var(--ink-faint); font-size: 12px; }
+
+    .keyboard-menu {
+      display: none;
+      position: absolute;
+      z-index: 8;
+      top: 65px;
+      left: 14px;
+      right: 14px;
+      padding: 5px;
+      background: var(--surface-raised);
+      border: 1px solid var(--line);
+      box-shadow: 0 16px 38px var(--shadow);
+    }
+
+    .keyboard-menu.open { display: block; }
+    .keyboard-options { max-height: 218px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--surface-selected) transparent; }
+
+    .keyboard-search,
+    .layout-search {
+      width: 100%;
+      height: 34px;
+      padding: 0 10px;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 0;
+      outline: none;
+      font: inherit;
+      font-size: 10px;
+    }
+
+    .keyboard-search { display: none; margin-bottom: 5px; }
+    .keyboard-search.visible { display: block; }
+    .keyboard-search:focus, .layout-search:focus { border-color: var(--accent); }
+
+    .device-button {
+      width: 100%;
+      min-width: 0;
+      min-height: 47px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px;
+      background: transparent;
+      color: var(--ink-faint);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .device-button:hover { background: var(--surface-hover); }
+    .device-button.selected { background: var(--surface-selected); color: var(--ink); }
+    .device-copy { min-width: 0; }
+    .device-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+    .device-kind { display: block; margin-top: 3px; color: var(--ink-faint); font-size: 9px; }
+    .device-layout { color: var(--ink-soft); font-size: 10px; font-weight: 700; }
+    .device-button.selected .device-layout { color: var(--accent); }
+
+    .section { padding: 15px 22px 6px; }
+
+    .section + .section { border-top: 1px solid var(--line-soft); }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 30px;
+      margin-bottom: 7px;
+      color: var(--ink-faint);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    .section-title .quiet-status {
+      color: var(--ok);
+      letter-spacing: .08em;
+    }
+
+    .section-action {
+      min-height: 27px;
+      padding: 0 7px;
+      background: transparent;
+      color: var(--ink-soft);
+      cursor: pointer;
+      font-size: 10px;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+    }
+
+    .section-action:hover { color: var(--ink); }
+    .section-action .plus { margin-right: 5px; color: var(--accent); font-size: 15px; }
+
+    .empty-copy {
+      margin: 7px 0 12px;
+      color: var(--ink-faint);
+      font-size: 10px;
+      line-height: 1.5;
+    }
+
+    .list { margin: 0 -8px; }
+    .layout-list.many { max-height: 268px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--surface-selected) transparent; }
+    .layout-search-wrap { display: none; margin: 0 0 7px; }
+    .layout-search-wrap.visible { display: block; }
+
+    .layout-target {
+      max-width: 54%;
+      overflow: hidden;
+      color: var(--ink-soft);
+      letter-spacing: .02em;
+      text-overflow: ellipsis;
+      text-transform: none;
+      white-space: nowrap;
+    }
+
+    .list-row.extra-layout { display: none; }
+    .list-row.extra-layout.visible { display: grid; }
+
+    .list-row {
+      width: 100%;
+      min-height: 62px;
+      display: grid;
+      grid-template-columns: 46px 1fr auto;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 11px;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      transition: background 150ms ease-out;
+    }
+
+    .list-row:hover { background: var(--surface-hover); }
+    .list-row.selected { background: var(--surface-selected); }
+
+    .row-code {
+      color: var(--ink-faint);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .05em;
+    }
+
+    .selected .row-code { color: var(--accent); }
+
+    .row-main { min-width: 0; }
+
+    .row-name {
+      display: block;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 560;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-detail {
+      display: block;
+      margin-top: 4px;
+      color: var(--ink-faint);
+      font-size: 10px;
+      letter-spacing: .025em;
+    }
+
+    .row-controls {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 3px;
+    }
+
+    .edit-layout {
+      width: 30px;
+      height: 30px;
+      display: grid;
+      place-items: center;
+      background: transparent;
+      color: var(--ink-faint);
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    .edit-layout:hover { color: var(--ink); border-color: var(--line); }
+
+    .app-icon {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--line);
+      color: var(--ok);
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .toggle {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      padding: 0;
+      background: oklch(31% 0.009 65);
+      border: 1px solid var(--line);
+      cursor: pointer;
+    }
+
+    .toggle::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 12px;
+      height: 12px;
+      background: var(--ink-faint);
+      transition: transform 220ms var(--ease), background 160ms ease-out;
+    }
+
+    .toggle.on { border-color: oklch(57% 0.1 60); background: var(--accent-soft); }
+    .toggle.on::after { transform: translateX(16px); background: var(--accent); }
+
+    .rule-row { grid-template-columns: 46px 1fr auto; }
+
+    .rule-detail {
+      max-height: 0;
+      overflow: hidden;
+      margin: 0 -8px;
+      opacity: 0;
+      transition: max-height 320ms var(--ease), opacity 180ms ease-out;
+    }
+
+    .rule-detail.open { max-height: 360px; opacity: 1; }
+
+    .rule-fields {
+      margin: 2px 8px 10px 54px;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .field-row {
+      min-height: 47px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 20px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .field-label { color: var(--ink-soft); font-size: 11px; }
+    .field-value { color: var(--ink); font-size: 11px; text-align: right; }
+    .field-value.accent { color: var(--accent); }
+    .field-value code { color: var(--ink-faint); font-family: inherit; }
+
+    .rule-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin: 0 8px 11px 54px;
+    }
+
+    .quiet-button {
+      min-height: 31px;
+      padding: 0 10px;
+      background: transparent;
+      color: var(--ink-soft);
+      border: 1px solid var(--line);
+      cursor: pointer;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+    }
+
+    .quiet-button:hover { color: var(--ink); border-color: var(--ink-faint); }
+    .quiet-button.danger { color: var(--danger); border-color: oklch(42% 0.08 28); }
+
+    .delete-confirm {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 8px 11px 54px;
+      padding: 9px 10px;
+      background: oklch(25% 0.025 28);
+      border: 1px solid oklch(42% 0.08 28);
+      color: var(--ink-soft);
+      font-size: 10px;
+    }
+
+    .delete-confirm.visible { display: flex; }
+    .delete-confirm .rule-actions { margin: 0; flex: none; }
+
+    .text-action {
+      min-height: 45px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 8px;
+      background: transparent;
+      color: var(--ink-soft);
+      cursor: pointer;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+    }
+
+    .text-action:hover { color: var(--ink); }
+    .text-action .plus { color: var(--accent); font-size: 18px; line-height: 1; }
+
+    .shortcut-row {
+      min-height: 54px;
+      padding: 0 0 11px;
+    }
+
+    .shortcut-preference {
+      width: 100%;
+      min-height: 54px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 14px;
+      padding: 6px 5px;
+      background: transparent;
+      color: var(--ink);
+      border: 0;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .shortcut-preference:hover { background: var(--surface-hover); }
+
+    .switch-track {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      background: var(--surface-selected);
+      border: 1px solid var(--line);
+    }
+
+    .switch-track::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 12px;
+      height: 12px;
+      background: var(--ink-faint);
+    }
+
+    .switch-track.on { background: var(--accent-soft); border-color: oklch(57% 0.1 60); }
+    .switch-track.on::after { transform: translateX(16px); background: var(--accent); }
+
+    .icon-button {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      background: transparent;
+      color: var(--ink-soft);
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    .icon-button:hover { color: var(--ink); border-color: var(--line); }
+
+    .settings-view, .rule-form-view { display: none; }
+    .settings-view.visible, .rule-form-view.visible { display: block; }
+    .home-view.hidden { display: none; }
+
+    .settings-header {
+      min-height: 58px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 18px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .settings-header h2 { margin: 0; font-size: 14px; font-weight: 620; }
+
+    .path-list { padding-bottom: 12px; }
+
+    .path-row {
+      padding: 13px 0;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .path-row:last-child { border-bottom: 0; }
+    .path-role { color: var(--ink-soft); font-size: 11px; }
+    .path-value { margin-top: 6px; color: var(--ink-faint); font-size: 10px; word-break: break-all; }
+
+    .primary-button {
+      min-height: 38px;
+      padding: 0 13px;
+      background: var(--surface-selected);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      cursor: pointer;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+    }
+
+    .primary-button:hover { border-color: var(--ink-faint); }
+
+    .settings-actions {
+      display: flex;
+      gap: 8px;
+      padding: 2px 22px 20px;
+    }
+
+    .form-body { padding: 13px 22px 18px; }
+
+    .form-intro {
+      margin: 0 0 15px;
+      max-width: 62ch;
+      color: var(--ink-soft);
+      font-size: 10px;
+      line-height: 1.6;
+    }
+
+    .form-field {
+      display: grid;
+      grid-template-columns: 145px 1fr;
+      align-items: center;
+      gap: 14px;
+      min-height: 55px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .form-field:last-of-type { border-bottom: 0; }
+    .form-label { color: var(--ink-soft); font-size: 10px; }
+    .form-field > span:last-child { min-width: 0; width: 100%; }
+
+    .select-wrap { position: relative; display: block; width: 100%; }
+
+    .select-wrap::after {
+      content: "⌄";
+      position: absolute;
+      top: 50%;
+      right: 10px;
+      transform: translateY(-54%);
+      color: var(--ink-faint);
+      pointer-events: none;
+    }
+
+    .form-select {
+      width: 100%;
+      height: 35px;
+      appearance: none;
+      padding: 0 28px 0 10px;
+      background: var(--surface-raised);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 0;
+      outline: none;
+      font-size: 10px;
+    }
+
+    .form-select:focus { border-color: var(--accent); }
+
+    .form-hint {
+      margin-top: 5px;
+      color: var(--ink-faint);
+      font-size: 9px;
+      line-height: 1.45;
+    }
+
+    .form-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 18px;
+    }
+
+    .form-actions-right { display: flex; gap: 8px; }
+
+    .toast {
+      position: absolute;
+      z-index: 30;
+      left: 50%;
+      bottom: 82px;
+      min-width: 300px;
+      padding: 12px 15px;
+      background: oklch(24% 0.009 65);
+      border: 1px solid var(--line);
+      box-shadow: 0 15px 42px var(--shadow);
+      color: var(--ink-soft);
+      font-size: 11px;
+      text-align: center;
+      transform: translate(-50%, 12px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease-out, transform 240ms var(--ease);
+    }
+
+    .toast.visible { opacity: 1; transform: translate(-50%, 0); }
+
+    .demo-controls {
+      position: absolute;
+      z-index: 20;
+      left: 50%;
+      bottom: 22px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 8px 10px 8px 14px;
+      transform: translateX(-50%);
+      background: oklch(15% 0.008 65 / .96);
+      border: 1px solid var(--line);
+      box-shadow: 0 14px 40px var(--shadow);
+      white-space: nowrap;
+    }
+
+    .demo-label {
+      color: var(--ink-faint);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .demo-buttons { display: flex; gap: 3px; }
+
+    .demo-button {
+      min-height: 30px;
+      padding: 0 10px;
+      background: transparent;
+      color: var(--ink-faint);
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-size: 10px;
+    }
+
+    .demo-button:hover { color: var(--ink); }
+    .demo-button.active { color: var(--ink); background: var(--surface-selected); border-color: var(--line); }
+
+    .divider { width: 1px; height: 22px; background: var(--line); }
+
+    .rule-paused {
+      color: var(--accent);
+      font-size: 10px;
+    }
+
+    @media (max-height: 800px) {
+      .hero { min-height: 82px; padding-top: 13px; padding-bottom: 13px; }
+      .section { padding-top: 11px; }
+      .list-row { min-height: 54px; }
+      .panel-scroll { max-height: calc(100vh - 112px); }
+      .window-layer { top: 66px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="desktop">
+    <div class="grain"></div>
+
+    <header class="topbar" aria-label="Omarchy bar mockup">
+      <div class="bar-left">
+        <div class="workspace-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      </div>
+      <div class="bar-center">
+        <div class="bar-item">☕</div>
+        <div class="bar-item clock">WEDNESDAY&nbsp;&nbsp;23:18</div>
+        <div class="bar-item">◉</div>
+        <button class="bar-item layout-button" id="barLayout" aria-expanded="true" title="Open Keyboard Layout Switcher">DH</button>
+        <div class="bar-item">☾</div>
+      </div>
+      <div class="bar-right">
+        <div class="bar-item">⌁</div>
+        <div class="bar-item">72%</div>
+      </div>
+    </header>
+
+    <section class="window-layer" aria-label="Focus simulation">
+      <article class="demo-window focused" id="terminalWindow" data-app="terminal" tabindex="0">
+        <div class="window-titlebar">
+          <span>Terminal · Colemak-DH</span>
+          <span class="window-controls"><i></i><i></i><i></i></span>
+        </div>
+        <div class="terminal-copy">
+          <div><span class="path">~</span> ❯ omarchy plugin list</div>
+          <div class="muted">omarchy.keyboard-layout&nbsp;&nbsp; enabled</div>
+          <div class="muted">io.github.olivoil.omarchy-keyboard-switcher&nbsp;&nbsp; enabled</div>
+          <br>
+          <div><span class="path">~</span> ❯ hyprctl devices</div>
+          <div class="muted">main: at-translated-set-2-keyboard</div>
+          <div class="muted">active keymap: Colemak-DH</div>
+        </div>
+      </article>
+
+      <article class="demo-window" id="gameWindow" data-app="geforce" tabindex="0">
+        <div class="window-titlebar">
+          <span>NVIDIA GeForce NOW</span>
+          <span class="window-controls"><i></i><i></i><i></i></span>
+        </div>
+        <div class="game-art">
+          <div class="game-mark">GEFORCE<br>NOW</div>
+        </div>
+      </article>
+    </section>
+
+    <div class="panel-wrap" id="panelWrap">
+      <section class="panel" aria-label="Keyboard Layout Switcher panel">
+        <div class="panel-scroll">
+          <div class="home-view" id="homeView">
+            <div class="hero">
+              <div class="hero-icon" aria-hidden="true">⌨</div>
+              <div>
+                <div class="eyebrow" id="heroEyebrow">Current layout</div>
+                <h1 id="heroTitle">Colemak-DH</h1>
+                <p id="heroSubtitle">Built-in keyboard</p>
+              </div>
+              <div class="layout-code" id="heroCode">DH</div>
+            </div>
+
+            <div class="rule-active-strip" id="activeStrip">
+              <span class="pulse-dot"></span>
+              <span id="activeStripText">GeForce NOW rule active while focused</span>
+            </div>
+
+            <div class="keyboard-target" id="keyboardTarget">
+              <button class="keyboard-picker-button" id="keyboardPickerButton" aria-expanded="false" aria-controls="keyboardMenu">
+                <span class="keyboard-picker-copy">
+                  <span class="keyboard-picker-label">Keyboard to change</span>
+                  <span class="keyboard-picker-name" id="selectedKeyboardName">Built-in keyboard</span>
+                </span>
+                <span class="keyboard-picker-layout" id="selectedKeyboardLayout">DH</span>
+                <span class="keyboard-picker-chevron">⌄</span>
+              </button>
+              <div class="keyboard-menu" id="keyboardMenu">
+                <input class="keyboard-search" id="keyboardSearch" type="search" placeholder="Find a keyboard" aria-label="Find a keyboard">
+                <div class="keyboard-options" id="keyboardOptions"></div>
+              </div>
+            </div>
+
+            <div class="section">
+              <div class="section-title">
+                <span>Layouts</span>
+                <span class="layout-target" id="layoutTarget">Built-in keyboard</span>
+              </div>
+              <div class="layout-search-wrap" id="layoutSearchWrap">
+                <input class="layout-search" id="layoutSearch" type="search" placeholder="Find a layout" aria-label="Find a layout">
+              </div>
+              <div class="list layout-list" id="layoutList">
+                <div class="list-row" data-layout="us" role="button" tabindex="0">
+                  <span class="row-code">US</span>
+                  <span class="row-main">
+                    <span class="row-name">QWERTY (US)</span>
+                    <span class="row-detail">Standard XKB layout</span>
+                  </span>
+                  <span class="row-controls">
+                    <button class="edit-layout" title="Edit QWERTY (US) mapping" aria-label="Edit QWERTY (US) mapping">✎</button>
+                  </span>
+                </div>
+                <div class="list-row selected" data-layout="dh" role="button" tabindex="0">
+                  <span class="row-code">DH</span>
+                  <span class="row-main">
+                    <span class="row-name">Colemak-DH</span>
+                    <span class="row-detail">Custom XKB symbols</span>
+                  </span>
+                  <span class="row-controls">
+                    <button class="edit-layout" title="Edit Colemak-DH mapping" aria-label="Edit Colemak-DH mapping">✎</button>
+                  </span>
+                </div>
+                <div class="list-row extra-layout" data-layout="dv" role="button" tabindex="0">
+                  <span class="row-code">DV</span><span class="row-main"><span class="row-name">Dvorak</span><span class="row-detail">Standard XKB layout</span></span>
+                  <span class="row-controls"><button class="edit-layout" title="Edit Dvorak mapping" aria-label="Edit Dvorak mapping">✎</button></span>
+                </div>
+                <div class="list-row extra-layout" data-layout="wk" role="button" tabindex="0">
+                  <span class="row-code">WK</span><span class="row-main"><span class="row-name">Workman</span><span class="row-detail">Custom XKB symbols</span></span>
+                  <span class="row-controls"><button class="edit-layout" title="Edit Workman mapping" aria-label="Edit Workman mapping">✎</button></span>
+                </div>
+                <div class="list-row extra-layout" data-layout="de" role="button" tabindex="0">
+                  <span class="row-code">DE</span><span class="row-main"><span class="row-name">German</span><span class="row-detail">Standard XKB layout</span></span>
+                  <span class="row-controls"><button class="edit-layout" title="Edit German mapping" aria-label="Edit German mapping">✎</button></span>
+                </div>
+                <div class="list-row extra-layout" data-layout="fr" role="button" tabindex="0">
+                  <span class="row-code">FR</span><span class="row-main"><span class="row-name">French</span><span class="row-detail">Standard XKB layout</span></span>
+                  <span class="row-controls"><button class="edit-layout" title="Edit French mapping" aria-label="Edit French mapping">✎</button></span>
+                </div>
+                <div class="list-row extra-layout" data-layout="gm" role="button" tabindex="0">
+                  <span class="row-code">GM</span><span class="row-main"><span class="row-name">Gaming</span><span class="row-detail">Custom XKB symbols</span></span>
+                  <span class="row-controls"><button class="edit-layout" title="Edit Gaming mapping" aria-label="Edit Gaming mapping">✎</button></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="section">
+              <div class="section-title">
+                <span>Application rules</span>
+                <button class="section-action" id="addRule"><span class="plus">+</span><span>Add</span></button>
+              </div>
+              <div class="list">
+                <div class="list-row rule-row" id="ruleRow" role="button" tabindex="0" aria-expanded="false">
+                  <span class="app-icon">G</span>
+                  <span class="row-main">
+                    <span class="row-name">GeForce NOW</span>
+                    <span class="row-detail" id="ruleSummary">QWERTY while focused · restore on leave</span>
+                  </span>
+                  <button class="toggle on" id="ruleToggle" aria-label="Toggle GeForce NOW rule" aria-pressed="true"></button>
+                </div>
+                <div class="rule-detail" id="ruleDetail">
+                  <div class="rule-fields">
+                    <div class="field-row">
+                      <span class="field-label">While focused</span>
+                      <span class="field-value">QWERTY (US)</span>
+                    </div>
+                    <div class="field-row">
+                      <span class="field-label">When focus leaves</span>
+                      <span class="field-value">Restore previous</span>
+                    </div>
+                    <div class="field-row">
+                      <span class="field-label">Shortcuts</span>
+                      <span class="field-value accent">Keep Colemak-DH positions</span>
+                    </div>
+                    <div class="field-row">
+                      <span class="field-label">Window class</span>
+                      <span class="field-value"><code>GeForceNOW</code></span>
+                    </div>
+                    <div class="field-row">
+                      <span class="field-label">Keyboards</span>
+                      <span class="field-value" id="ruleKeyboardValue">Built-in keyboard</span>
+                    </div>
+                  </div>
+                  <div class="rule-actions" id="ruleActions">
+                    <button class="quiet-button" id="editRule">Edit</button>
+                    <button class="quiet-button danger" id="deleteRule">Delete</button>
+                  </div>
+                  <div class="delete-confirm" id="deleteConfirm">
+                    <span>Delete the GeForce NOW rule?</span>
+                    <span class="rule-actions">
+                      <button class="quiet-button" id="cancelDelete">Cancel</button>
+                      <button class="quiet-button danger" id="confirmDelete">Delete</button>
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <p class="empty-copy" id="ruleEmpty">Switch layouts when an app has focus.</p>
+            </div>
+
+            <div class="section">
+              <div class="section-title"><span>Super shortcuts</span></div>
+              <div class="shortcut-row">
+                <button class="shortcut-preference" id="shortcutToggle" aria-pressed="false">
+                  <span class="row-main">
+                    <span class="row-name">Keep Colemak-DH positions</span>
+                    <span class="row-detail" id="shortcutDetail">Super+S follows the S key in the typing layout.</span>
+                  </span>
+                  <span class="switch-track" id="shortcutSwitch" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+
+          </div>
+
+          <div class="rule-form-view" id="ruleFormView">
+            <div class="settings-header">
+              <button class="icon-button" id="ruleFormBack" aria-label="Back">←</button>
+              <h2 id="ruleFormTitle">New app rule</h2>
+            </div>
+            <div class="form-body">
+              <p class="form-intro">Choose a running application and what should happen only while one of its windows has focus.</p>
+
+              <label class="form-field">
+                <span class="form-label">Application</span>
+                <span>
+                  <span class="select-wrap">
+                    <select class="form-select" id="applicationSelect">
+                      <option value="geforce">GeForce NOW</option>
+                      <option value="terminal">Terminal</option>
+                      <option value="browser">Chromium</option>
+                    </select>
+                  </span>
+                  <span class="form-hint" id="applicationHint">Window class: GeForceNOW</span>
+                </span>
+              </label>
+
+              <label class="form-field">
+                <span class="form-label">While focused</span>
+                <span class="select-wrap">
+                  <select class="form-select" id="ruleLayoutSelect">
+                    <option value="us">QWERTY (US)</option>
+                    <option value="dh">Colemak-DH</option>
+                  </select>
+                </span>
+              </label>
+
+              <label class="form-field">
+                <span class="form-label">When focus leaves</span>
+                <span class="select-wrap">
+                  <select class="form-select" id="restoreSelect">
+                    <option>Restore previous layout</option>
+                    <option>Keep app layout</option>
+                  </select>
+                </span>
+              </label>
+
+              <label class="form-field">
+                <span class="form-label">Super shortcuts</span>
+                <span>
+                  <span class="select-wrap">
+                  <select class="form-select" id="ruleShortcutSelect">
+                      <option>Main setting</option>
+                      <option>App layout</option>
+                      <option>Colemak-DH keys</option>
+                    </select>
+                  </span>
+                  <span class="form-hint">This override applies only while the rule is active.</span>
+                </span>
+              </label>
+
+              <label class="form-field">
+                <span class="form-label">Keyboards</span>
+                <span class="select-wrap">
+                  <select class="form-select" id="ruleKeyboardSelect">
+                    <option value="builtIn">Built-in keyboard</option>
+                    <option value="voyager">Voyager</option>
+                    <option value="moonlander">Moonlander</option>
+                    <option value="all">All connected keyboards</option>
+                  </select>
+                </span>
+              </label>
+
+              <div class="form-actions">
+                <button class="quiet-button danger" id="formDelete">Delete rule</button>
+                <div class="form-actions-right">
+                  <button class="quiet-button" id="cancelRuleForm">Cancel</button>
+                  <button class="primary-button" id="saveRule">Save rule</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+
+    <nav class="demo-controls" aria-label="Prototype controls">
+      <span class="demo-label">Demo focus</span>
+      <div class="demo-buttons">
+        <button class="demo-button active" id="focusTerminal">Terminal</button>
+        <button class="demo-button" id="focusGame">GeForce NOW</button>
+      </div>
+      <span class="divider"></span>
+      <span class="demo-label">Keyboards</span>
+      <button class="demo-button" id="toggleKeyboards">Add external</button>
+      <span class="divider"></span>
+      <button class="demo-button" id="togglePanel">Close panel</button>
+    </nav>
+  </main>
+
+  <script>
+    const state = {
+      app: "terminal",
+      devices: {
+        builtIn: { name: "Built-in keyboard", kind: "Laptop", layout: "dh" },
+        voyager: { name: "Voyager", kind: "External keyboard", layout: "us" },
+        moonlander: { name: "Moonlander", kind: "External keyboard", layout: "dh" },
+        bluetooth: { name: "Keychron K3", kind: "Bluetooth keyboard", layout: "de" },
+        corne: { name: "Corne", kind: "External keyboard", layout: "dh" },
+        ergodox: { name: "Ergodox EZ", kind: "External keyboard", layout: "us" },
+        magic: { name: "Magic Keyboard", kind: "Bluetooth keyboard", layout: "fr" }
+      },
+      layoutsBeforeRule: {},
+      selectedDevice: "builtIn",
+      deviceMode: "single",
+      ruleKeyboard: "builtIn",
+      ruleExists: true,
+      ruleEnabled: true,
+      rulePaused: false,
+      panelOpen: true,
+      shortcutMode: "follow",
+      ruleFormMode: "new"
+    };
+
+    const $ = (selector) => document.querySelector(selector);
+    const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+    const names = {
+      dh: { title: "Colemak-DH", code: "DH" },
+      us: { title: "QWERTY (US)", code: "US" },
+      dv: { title: "Dvorak", code: "DV" },
+      wk: { title: "Workman", code: "WK" },
+      de: { title: "German", code: "DE" },
+      fr: { title: "French", code: "FR" },
+      gm: { title: "Gaming", code: "GM" }
+    };
+
+    const applicationClasses = {
+      geforce: "GeForceNOW",
+      terminal: "com.mitchellh.ghostty",
+      browser: "Chromium"
+    };
+
+    let toastTimer;
+    function toast(message) {
+      const element = $("#toast");
+      element.textContent = message;
+      element.classList.add("visible");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => element.classList.remove("visible"), 2300);
+    }
+
+    function visibleDeviceIds() {
+      if (state.deviceMode === "many") return ["builtIn", "voyager", "moonlander", "bluetooth", "corne", "ergodox", "magic"];
+      if (state.deviceMode === "multiple") return ["builtIn", "voyager"];
+      return ["builtIn"];
+    }
+
+    function ruleDeviceIds() {
+      if (state.ruleKeyboard === "all") return visibleDeviceIds();
+      return visibleDeviceIds().includes(state.ruleKeyboard) ? [state.ruleKeyboard] : [];
+    }
+
+    function selectedLayout() {
+      return state.devices[state.selectedDevice].layout;
+    }
+
+    function ruleIsActive() {
+      return state.ruleExists && state.app === "geforce" && state.ruleEnabled && !state.rulePaused;
+    }
+
+    function storeLayoutsBeforeRule() {
+      state.layoutsBeforeRule = {};
+      ruleDeviceIds().forEach((id) => {
+        state.layoutsBeforeRule[id] = state.devices[id].layout;
+      });
+    }
+
+    function applyRuleLayouts() {
+      ruleDeviceIds().forEach((id) => { state.devices[id].layout = "us"; });
+    }
+
+    function restoreLayoutsAfterRule() {
+      Object.keys(state.layoutsBeforeRule).forEach((id) => {
+        if (state.layoutsBeforeRule[id]) state.devices[id].layout = state.layoutsBeforeRule[id];
+      });
+      state.layoutsBeforeRule = {};
+      state.rulePaused = false;
+    }
+
+    function barLayoutLabel() {
+      const ids = visibleDeviceIds();
+      const primaryCode = names[state.devices.builtIn.layout].code;
+      const differentCount = ids.slice(1).filter((id) => names[state.devices[id].layout].code !== primaryCode).length;
+      return differentCount ? `${primaryCode} +${differentCount}` : primaryCode;
+    }
+
+    function renderKeyboardOptions() {
+      const query = $("#keyboardSearch").value.trim().toLowerCase();
+      const options = visibleDeviceIds()
+        .filter((id) => state.devices[id].name.toLowerCase().includes(query))
+        .map((id) => {
+          const device = state.devices[id];
+          const selected = id === state.selectedDevice;
+          return `<button class="device-button${selected ? " selected" : ""}" data-device="${id}">
+            <span class="device-copy"><span class="device-name">${device.name}</span><span class="device-kind">${device.kind} · Connected</span></span>
+            <span class="device-layout">${names[device.layout].code}</span>
+          </button>`;
+        }).join("");
+      $("#keyboardOptions").innerHTML = options;
+    }
+
+    function showSubview(name) {
+      $("#homeView").classList.toggle("hidden", name !== "home");
+      $("#ruleFormView").classList.toggle("visible", name === "ruleForm");
+    }
+
+    function render() {
+      const layout = names[selectedLayout()];
+      const active = ruleIsActive();
+      const selectedDevice = state.devices[state.selectedDevice];
+      const activeOnSelectedDevice = active && ruleDeviceIds().includes(state.selectedDevice);
+
+      $("#barLayout").textContent = barLayoutLabel();
+      $("#barLayout").title = visibleDeviceIds().map((id) => `${state.devices[id].name}: ${names[state.devices[id].layout].title}`).join("\n");
+      $("#barLayout").setAttribute("aria-expanded", String(state.panelOpen));
+      $("#panelWrap").classList.toggle("closed", !state.panelOpen);
+      $("#togglePanel").textContent = state.panelOpen ? "Close panel" : "Open panel";
+
+      $("#heroTitle").textContent = layout.title;
+      $("#heroCode").textContent = layout.code;
+      $("#heroCode").classList.toggle("rule", activeOnSelectedDevice);
+      $("#heroEyebrow").textContent = activeOnSelectedDevice ? "App rule active" : "Current layout";
+
+      if (activeOnSelectedDevice) {
+        const targets = ruleDeviceIds();
+        const scope = state.ruleKeyboard === "all"
+          ? `${targets.length} keyboards`
+          : (state.devices[state.ruleKeyboard]?.name || "Disconnected keyboard");
+        $("#heroSubtitle").textContent = `GeForce NOW · ${scope} · restores when focus leaves`;
+      } else if (state.rulePaused && state.app === "geforce") {
+        $("#heroSubtitle").innerHTML = '<span class="rule-paused">Rule paused until focus changes</span>';
+      } else {
+        $("#heroSubtitle").textContent = selectedDevice.name;
+      }
+
+      $("#activeStrip").classList.toggle("visible", active);
+      $("#activeStripText").textContent = "GeForce NOW rule active · shortcuts stay Colemak-DH";
+
+      const deviceIds = visibleDeviceIds();
+      $("#keyboardTarget").classList.toggle("visible", deviceIds.length > 1);
+      $("#selectedKeyboardName").textContent = selectedDevice.name;
+      $("#selectedKeyboardLayout").textContent = layout.code;
+      $("#layoutTarget").textContent = selectedDevice.name;
+      $("#keyboardSearch").classList.toggle("visible", deviceIds.length > 5);
+      renderKeyboardOptions();
+      const modeCopy = { single: "Add external", multiple: "Show many", many: "Use one" };
+      $("#toggleKeyboards").textContent = modeCopy[state.deviceMode];
+      $("#toggleKeyboards").classList.toggle("active", state.deviceMode !== "single");
+
+      const manyLayouts = state.deviceMode === "many";
+      $$("[data-layout]").forEach((row) => { row.style.display = ""; });
+      $$(".extra-layout").forEach((row) => row.classList.toggle("visible", manyLayouts));
+      $("#layoutList").classList.toggle("many", manyLayouts);
+      $("#layoutSearchWrap").classList.toggle("visible", manyLayouts);
+
+      $$("[data-layout]").forEach((row) => {
+        const selected = row.dataset.layout === selectedLayout();
+        row.classList.toggle("selected", selected);
+      });
+
+      $("#ruleRow").style.display = state.ruleExists ? "grid" : "none";
+      $("#ruleEmpty").style.display = state.ruleExists ? "none" : "block";
+      $("#ruleToggle").classList.toggle("on", state.ruleEnabled);
+      $("#ruleToggle").setAttribute("aria-pressed", String(state.ruleEnabled));
+      $("#ruleSummary").textContent = state.ruleEnabled
+        ? `QWERTY on ${state.ruleKeyboard === "all" ? "all keyboards" : state.devices[state.ruleKeyboard].name} · restore on leave`
+        : "Paused";
+      $("#ruleKeyboardValue").textContent = state.ruleKeyboard === "all"
+        ? "All connected keyboards"
+        : state.devices[state.ruleKeyboard].name;
+      if (!state.ruleExists) {
+        $("#ruleDetail").classList.remove("open");
+        $("#deleteConfirm").classList.remove("visible");
+      }
+
+      $("#terminalWindow").classList.toggle("focused", state.app === "terminal");
+      $("#gameWindow").classList.toggle("focused", state.app === "geforce");
+      $("#focusTerminal").classList.toggle("active", state.app === "terminal");
+      $("#focusGame").classList.toggle("active", state.app === "geforce");
+
+      $("#shortcutToggle").setAttribute("aria-pressed", String(state.shortcutMode === "primary"));
+      $("#shortcutSwitch").classList.toggle("on", state.shortcutMode === "primary");
+      $("#shortcutDetail").textContent = state.shortcutMode === "follow"
+        ? "Super+S follows the S key in the typing layout."
+        : "Super+S stays where S is in Colemak-DH.";
+    }
+
+    function focusApp(app) {
+      if (app === state.app) return;
+
+      if (state.app === "geforce" && state.ruleEnabled && state.ruleExists) {
+        restoreLayoutsAfterRule();
+      }
+
+      state.app = app;
+
+      if (app === "geforce" && state.ruleEnabled && state.ruleExists) {
+        storeLayoutsBeforeRule();
+        applyRuleLayouts();
+      }
+
+      render();
+    }
+
+    function chooseLayout(layout) {
+      if (selectedLayout() === layout) return;
+      state.devices[state.selectedDevice].layout = layout;
+      if (state.app === "geforce" && state.ruleEnabled && state.ruleExists && ruleDeviceIds().includes(state.selectedDevice)) {
+        state.rulePaused = true;
+        toast("GeForce NOW rule paused until focus changes");
+      }
+      render();
+    }
+
+    function openRuleForm(mode) {
+      state.ruleFormMode = mode;
+      $("#ruleFormTitle").textContent = mode === "edit" ? "Edit app rule" : "New app rule";
+      $("#formDelete").style.visibility = mode === "edit" ? "visible" : "hidden";
+      $("#applicationSelect").value = mode === "edit" ? "geforce" : state.app;
+      if (!applicationClasses[$("#applicationSelect").value]) $("#applicationSelect").value = "geforce";
+      $("#applicationHint").textContent = `Window class: ${applicationClasses[$("#applicationSelect").value]}`;
+      $("#ruleLayoutSelect").value = "us";
+      $("#ruleKeyboardSelect").value = mode === "edit" ? state.ruleKeyboard : state.selectedDevice;
+      showSubview("ruleForm");
+    }
+
+    function removeRule() {
+      const active = ruleIsActive();
+      if (active) restoreLayoutsAfterRule();
+      state.ruleExists = false;
+      state.ruleEnabled = false;
+      state.rulePaused = false;
+      showSubview("home");
+      toast("Application rule deleted");
+      render();
+    }
+
+    $$("[data-layout]").forEach((row) => {
+      row.addEventListener("click", (event) => {
+        if (event.target.closest(".edit-layout")) return;
+        chooseLayout(row.dataset.layout);
+      });
+      row.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          chooseLayout(row.dataset.layout);
+        }
+      });
+    });
+
+    $$(".edit-layout").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const row = button.closest("[data-layout]");
+        const mapping = names[row.dataset.layout].title;
+        const standard = row.querySelector(".row-detail").textContent.includes("Standard");
+        toast(standard
+          ? `Creating an editable ${mapping} override in your config`
+          : `Opening ${mapping} with omarchy-launch-config-editor`);
+      });
+    });
+
+    $("#keyboardPickerButton").addEventListener("click", () => {
+      const open = $("#keyboardMenu").classList.toggle("open");
+      $("#keyboardPickerButton").setAttribute("aria-expanded", String(open));
+      if (open && $("#keyboardSearch").classList.contains("visible")) $("#keyboardSearch").focus();
+    });
+
+    $("#keyboardOptions").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-device]");
+      if (!button) return;
+      state.selectedDevice = button.dataset.device;
+      $("#keyboardMenu").classList.remove("open");
+      $("#keyboardPickerButton").setAttribute("aria-expanded", "false");
+      render();
+    });
+
+    $("#keyboardSearch").addEventListener("input", renderKeyboardOptions);
+
+    $("#layoutSearch").addEventListener("input", () => {
+      const query = $("#layoutSearch").value.trim().toLowerCase();
+      $$("[data-layout]").forEach((row) => {
+        if (!row.classList.contains("extra-layout") || state.deviceMode === "many") {
+          row.style.display = row.textContent.toLowerCase().includes(query) ? "grid" : "none";
+        }
+      });
+    });
+
+    $("#ruleRow").addEventListener("click", (event) => {
+      if (event.target.closest("#ruleToggle")) return;
+      const detail = $("#ruleDetail");
+      detail.classList.toggle("open");
+      $("#ruleRow").setAttribute("aria-expanded", String(detail.classList.contains("open")));
+      if (!detail.classList.contains("open")) $("#deleteConfirm").classList.remove("visible");
+    });
+
+    $("#ruleRow").addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        $("#ruleRow").click();
+      }
+    });
+
+    $("#ruleToggle").addEventListener("click", (event) => {
+      event.stopPropagation();
+      const wasActive = ruleIsActive();
+      state.ruleEnabled = !state.ruleEnabled;
+      state.rulePaused = false;
+
+      if (state.app === "geforce") {
+        if (wasActive && !state.ruleEnabled) restoreLayoutsAfterRule();
+        if (!wasActive && state.ruleEnabled) {
+          storeLayoutsBeforeRule();
+          applyRuleLayouts();
+        }
+      }
+      render();
+    });
+
+    $("#editRule").addEventListener("click", (event) => {
+      event.stopPropagation();
+      openRuleForm("edit");
+    });
+
+    $("#deleteRule").addEventListener("click", (event) => {
+      event.stopPropagation();
+      $("#deleteConfirm").classList.add("visible");
+    });
+    $("#cancelDelete").addEventListener("click", () => $("#deleteConfirm").classList.remove("visible"));
+    $("#confirmDelete").addEventListener("click", removeRule);
+
+    $("#shortcutToggle").addEventListener("click", () => {
+      state.shortcutMode = state.shortcutMode === "primary" ? "follow" : "primary";
+      render();
+    });
+
+    $("#addRule").addEventListener("click", () => openRuleForm("new"));
+    $("#ruleFormBack").addEventListener("click", () => showSubview("home"));
+    $("#cancelRuleForm").addEventListener("click", () => showSubview("home"));
+
+    $("#applicationSelect").addEventListener("change", () => {
+      $("#applicationHint").textContent = `Window class: ${applicationClasses[$("#applicationSelect").value]}`;
+    });
+
+    $("#saveRule").addEventListener("click", () => {
+      const creating = state.ruleFormMode === "new";
+      const wasActive = ruleIsActive();
+      if (wasActive) restoreLayoutsAfterRule();
+      state.ruleKeyboard = $("#ruleKeyboardSelect").value;
+      state.ruleExists = true;
+      state.ruleEnabled = true;
+      state.rulePaused = false;
+      if (state.app === "geforce") {
+        storeLayoutsBeforeRule();
+        applyRuleLayouts();
+      }
+      showSubview("home");
+      toast(creating ? "Application rule created" : "Application rule updated");
+      render();
+    });
+
+    $("#formDelete").addEventListener("click", removeRule);
+
+    $$('[data-toast]').forEach((button) => {
+      button.addEventListener("click", () => toast(button.dataset.toast));
+    });
+
+    $("#barLayout").addEventListener("click", () => {
+      state.panelOpen = !state.panelOpen;
+      render();
+    });
+
+    $("#togglePanel").addEventListener("click", () => {
+      state.panelOpen = !state.panelOpen;
+      render();
+    });
+
+    $("#toggleKeyboards").addEventListener("click", () => {
+      const active = ruleIsActive();
+      if (active) restoreLayoutsAfterRule();
+      state.deviceMode = state.deviceMode === "single" ? "multiple" : state.deviceMode === "multiple" ? "many" : "single";
+      if (!visibleDeviceIds().includes(state.selectedDevice)) state.selectedDevice = "builtIn";
+      $("#keyboardMenu").classList.remove("open");
+      $("#keyboardPickerButton").setAttribute("aria-expanded", "false");
+      if (active) {
+        storeLayoutsBeforeRule();
+        applyRuleLayouts();
+      }
+      render();
+    });
+
+    $("#focusTerminal").addEventListener("click", () => focusApp("terminal"));
+    $("#focusGame").addEventListener("click", () => focusApp("geforce"));
+    $("#terminalWindow").addEventListener("click", () => focusApp("terminal"));
+    $("#gameWindow").addEventListener("click", () => focusApp("geforce"));
+
+    const demo = new URLSearchParams(window.location.search).get("demo");
+    if (demo === "multi") state.deviceMode = "multiple";
+    if (demo === "many") state.deviceMode = "many";
+    render();
+    if (demo === "new-rule") openRuleForm("new");
+    if (demo === "edit-rule") openRuleForm("edit");
+    if (demo === "rule-details") $("#ruleRow").click();
+    if (demo === "many") $("#keyboardPickerButton").click();
+  </script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.olivoil.omarchy-keyboard-switcher",
+  "name": "Keyboard Layout Switcher",
+  "version": "0.0.1",
+  "author": "Olivier Melcher",
+  "description": "Switch keyboard layouts from the Omarchy bar.",
+  "license": "MIT",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "KeyboardLayoutSwitcher.qml"
+  },
+  "barWidget": {
+    "displayName": "Keyboard Layout Switcher",
+    "description": "Switch keyboard layouts.",
+    "category": "Compositor",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
