@@ -86,6 +86,8 @@ omarchy plugin disable omarchy.keyboard-layout
 - Click the keyboard indicator to open the panel.
 - If several keyboards are connected, choose **Keyboard to change** first.
 - Click one of that keyboard's configured layout rows.
+- Use **Add** beside **Layouts** to open Hyprland's input configuration in your
+  normal Omarchy editor.
 - Use the edit icon to open the relevant Hyprland or XKB file.
 - Add an application rule to switch only while that application has focus.
 - In a rule, choose **App layout** to move Super shortcuts with the temporary

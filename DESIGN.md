@@ -14,7 +14,8 @@ interaction direction lives in `docs/mockups/keyboard-policy.html`.
 1. Current layout and selected keyboard.
 2. Keyboard picker, shown only when several typing keyboards are connected.
 3. Layouts configured for the selected keyboard. Clicking a row switches to
-   it; the pencil remains a separate edit action.
+   it; the pencil remains a separate edit action. **Add** opens Hyprland's input
+   configuration in the standard Omarchy editor.
 4. Focus-based application rules with explicit keyboard targets.
 5. Super shortcuts: let them follow the typing layout or stay in the first
    configured layout's positions.
@@ -39,7 +40,8 @@ interaction direction lives in `docs/mockups/keyboard-policy.html`.
 ## Targeting
 
 - Manual switching always affects the keyboard named by the picker.
-- The layout section repeats that target.
+- The hero or keyboard picker identifies the target. Do not repeat it in the
+  layout heading.
 - Application rules own a separate keyboard target.
 - Applying to every connected keyboard is an explicit opt-in.
 - A disconnected target remains visible and inactive. It is never retargeted.

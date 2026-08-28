@@ -14,7 +14,7 @@ class PluginContractTests(unittest.TestCase):
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "io.github.olivoil.omarchy-keyboard-switcher")
         self.assertEqual(manifest["name"], "Keyboard Layout Switcher")
-        self.assertEqual(manifest["version"], "0.0.5")
+        self.assertEqual(manifest["version"], "0.0.6")
         self.assertEqual(manifest["schemaVersion"], 1)
         self.assertEqual(set(manifest["kinds"]), {"service", "bar-widget"})
         self.assertEqual(manifest["barWidget"]["defaultSection"], "right")
@@ -38,6 +38,12 @@ class PluginContractTests(unittest.TestCase):
         self.assertIn("onClicked: root.applyLayout(layoutRow.modelData)", panel)
         self.assertIn("onClicked: root.editLayout(layoutRow.modelData)", panel)
         self.assertNotIn('text: layoutRow.modelData.current === true ? "CURRENT" : "SWITCH"', panel)
+
+    def test_layout_header_opens_the_input_configuration(self) -> None:
+        panel = (ROOT / "Panel.qml").read_text(encoding="utf-8")
+        self.assertEqual(panel.count('text: "ADD"'), 2)
+        self.assertIn("onClicked: root.editLayout(null)", panel)
+        self.assertNotIn('text: root.selectedKeyboard ? String(root.selectedKeyboard.name || "") : ""', panel)
 
     def test_empty_rules_explain_the_feature_concisely(self) -> None:
         panel = (ROOT / "Panel.qml").read_text(encoding="utf-8")

@@ -527,13 +527,14 @@ Panel {
               SectionHeading {
                 text: "LAYOUTS"
                 trailingControl: Component {
-                  Text {
-                    width: Math.min(implicitWidth, Style.space(210))
-                  text: root.selectedKeyboard ? String(root.selectedKeyboard.name || "") : ""
-                  color: root.contentDim
-                  font.family: root.contentFontFamily
-                  font.pixelSize: Style.font.caption
-                  elide: Text.ElideRight
+                  Button {
+                    iconText: "\uf067"
+                    text: "ADD"
+                    enabled: !root.busy && String(root.snapshot.inputConfigPath || "") !== ""
+                    fontSize: Style.font.caption
+                    horizontalPadding: Style.space(7)
+                    verticalPadding: Style.space(4)
+                    onClicked: root.editLayout(null)
                   }
                 }
               }
