@@ -5,15 +5,33 @@ import fnmatch
 import json
 import os
 import re
+import selectors
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
 
 POLICY_VERSION = 4
+COMMAND_TIMEOUT_SECONDS = 2.0
+COMMAND_OUTPUT_LIMIT_BYTES = 256 * 1024
+MAX_RESPONSE_BYTES = 256 * 1024
+MAX_POLICY_BYTES = 64 * 1024
+MAX_LOCAL_RECORD_BYTES = 64 * 1024
+MAX_FIELD_CHARS = 256
+MAX_PATH_CHARS = 4096
+MAX_ERROR_DETAIL_CHARS = 512
+MAX_DEVICES = 64
+MAX_KEYBOARDS = 32
+MAX_LAYOUTS_PER_KEYBOARD = 16
+MAX_CLIENTS = 256
+MAX_APPLICATIONS = 128
+MAX_RULES = 64
+MAX_INPUT_EVENTS = 256
 UNTYPED_KEYBOARDS = re.compile(
     r"^(hl-virtual-keyboard|power-button|sleep-button|lid-switch|video-bus)"
     r"|(^|-)extra-buttons$|(^|-)consumer-control$|(^|-)system-control$"
@@ -39,7 +57,11 @@ class KeyboardLayoutSwitcherError(RuntimeError):
     def payload(self) -> dict[str, Any]:
         return {
             "ok": False,
-            "error": {"code": self.code, "message": self.message, "detail": self.detail},
+            "error": {
+                "code": self.code,
+                "message": self.message,
+                "detail": self.detail[:MAX_ERROR_DETAIL_CHARS],
+            },
         }
 
 
@@ -53,11 +75,99 @@ class CommandResult:
 Runner = Callable[[Sequence[str]], CommandResult]
 
 
+def _terminate_process(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is not None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+    try:
+        process.wait(timeout=0.5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def default_runner(command: Sequence[str]) -> CommandResult:
-    result = subprocess.run(
-        list(command), check=False, capture_output=True, text=True
+    argv = list(command)
+    command_name = Path(argv[0]).name if argv else "command"
+    try:
+        process = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    except OSError as error:
+        return CommandResult(127, "", str(error)[:MAX_ERROR_DETAIL_CHARS])
+
+    streams = selectors.DefaultSelector()
+    buffers = {"stdout": bytearray(), "stderr": bytearray()}
+    deadline = time.monotonic() + COMMAND_TIMEOUT_SECONDS
+    try:
+        assert process.stdout is not None and process.stderr is not None
+        for name, stream in (("stdout", process.stdout), ("stderr", process.stderr)):
+            os.set_blocking(stream.fileno(), False)
+            streams.register(stream, selectors.EVENT_READ, name)
+
+        while streams.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise KeyboardLayoutSwitcherError(
+                    "command-timeout",
+                    f"{command_name} did not finish in time",
+                )
+            events = streams.select(remaining)
+            if not events:
+                raise KeyboardLayoutSwitcherError(
+                    "command-timeout",
+                    f"{command_name} did not finish in time",
+                )
+            for key, _ in events:
+                allowance = COMMAND_OUTPUT_LIMIT_BYTES - sum(len(value) for value in buffers.values())
+                try:
+                    chunk = os.read(key.fileobj.fileno(), min(65536, allowance + 1))
+                except BlockingIOError:
+                    continue
+                if not chunk:
+                    streams.unregister(key.fileobj)
+                    key.fileobj.close()
+                    continue
+                buffers[key.data].extend(chunk)
+                if sum(len(value) for value in buffers.values()) > COMMAND_OUTPUT_LIMIT_BYTES:
+                    raise KeyboardLayoutSwitcherError(
+                        "command-output-too-large",
+                        f"{command_name} returned too much data",
+                    )
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(argv, COMMAND_TIMEOUT_SECONDS)
+        returncode = process.wait(timeout=remaining)
+    except subprocess.TimeoutExpired as error:
+        _terminate_process(process)
+        raise KeyboardLayoutSwitcherError(
+            "command-timeout",
+            f"{command_name} did not finish in time",
+        ) from error
+    except KeyboardLayoutSwitcherError:
+        _terminate_process(process)
+        raise
+    finally:
+        streams.close()
+        for stream in (process.stdout, process.stderr):
+            if stream is not None and not stream.closed:
+                stream.close()
+
+    return CommandResult(
+        returncode,
+        bytes(buffers["stdout"]).decode("utf-8", errors="replace"),
+        bytes(buffers["stderr"]).decode("utf-8", errors="replace"),
     )
-    return CommandResult(result.returncode, result.stdout, result.stderr)
 
 
 def config_home() -> Path:
@@ -98,6 +208,95 @@ def empty_policy() -> dict[str, Any]:
     }
 
 
+def _limited_text(value: Any, label: str, limit: int = MAX_FIELD_CHARS) -> str:
+    text = str(value or "")
+    if len(text) > limit:
+        raise KeyboardLayoutSwitcherError(
+            "data-limit-exceeded",
+            f"{label} is too long",
+        )
+    return text
+
+
+def _limited_list(value: Any, label: str, limit: int) -> list[Any]:
+    if not isinstance(value, list):
+        raise KeyboardLayoutSwitcherError(
+            "invalid-data",
+            f"{label} must be a list",
+        )
+    if len(value) > limit:
+        raise KeyboardLayoutSwitcherError(
+            "data-limit-exceeded",
+            f"too many {label}",
+        )
+    return value
+
+
+def _validate_rule(rule: Any) -> dict[str, Any]:
+    if not isinstance(rule, dict):
+        raise KeyboardLayoutSwitcherError("invalid-policy", "Application rules must be objects")
+    shortcuts = _limited_text(rule.get("shortcuts") or "normal", "rule shortcut mode")
+    if shortcuts not in ("normal", "follow", "primary"):
+        raise KeyboardLayoutSwitcherError("invalid-policy", "Application rule has an invalid shortcut mode")
+    return {
+        "id": _limited_text(rule.get("id"), "rule identifier"),
+        "application": _limited_text(rule.get("application"), "application name"),
+        "windowClass": _limited_text(rule.get("windowClass"), "window class"),
+        "layout": _limited_text(rule.get("layout"), "layout identifier"),
+        "keyboard": _limited_text(rule.get("keyboard"), "keyboard identifier"),
+        "restore": bool(rule.get("restore", True)),
+        "shortcuts": shortcuts,
+        "enabled": bool(rule.get("enabled", True)),
+    }
+
+
+def _validate_policy(policy: dict[str, Any]) -> dict[str, Any]:
+    rules = [_validate_rule(rule) for rule in _limited_list(policy.get("rules"), "application rules", MAX_RULES)]
+    last_layouts = policy.get("lastLayouts")
+    if not isinstance(last_layouts, dict) or len(last_layouts) > MAX_KEYBOARDS:
+        raise KeyboardLayoutSwitcherError(
+            "data-limit-exceeded" if isinstance(last_layouts, dict) else "invalid-policy",
+            "too many remembered keyboards" if isinstance(last_layouts, dict) else "Remembered layouts must be an object",
+        )
+    bounded_last_layouts = {
+        _limited_text(key, "remembered keyboard identifier"): _limited_text(value, "remembered layout identifier")
+        for key, value in last_layouts.items()
+    }
+    focus = policy.get("focus")
+    if not isinstance(focus, dict):
+        raise KeyboardLayoutSwitcherError("invalid-policy", "Focused application state must be an object")
+    previous = focus.get("previous", {})
+    if not isinstance(previous, dict) or len(previous) > MAX_KEYBOARDS:
+        raise KeyboardLayoutSwitcherError(
+            "data-limit-exceeded" if isinstance(previous, dict) else "invalid-policy",
+            "too many focused keyboards" if isinstance(previous, dict) else "Focused keyboard state must be an object",
+        )
+    bounded_focus = {}
+    if focus:
+        bounded_focus = {
+            "ruleId": _limited_text(focus.get("ruleId"), "focused rule identifier"),
+            "windowClass": _limited_text(focus.get("windowClass"), "focused window class"),
+            "previous": {
+                _limited_text(key, "focused keyboard identifier"): _limited_text(value, "focused layout identifier")
+                for key, value in previous.items()
+            },
+            "previousShortcut": _limited_text(focus.get("previousShortcut"), "previous shortcut mode"),
+            "restore": bool(focus.get("restore", True)),
+            "paused": bool(focus.get("paused", False)),
+        }
+    shortcut_mode = _limited_text(policy.get("shortcutMode") or "follow", "shortcut mode")
+    if shortcut_mode not in ("follow", "primary"):
+        raise KeyboardLayoutSwitcherError("invalid-policy", "Shortcut mode must be follow or primary")
+    return {
+        "version": POLICY_VERSION,
+        "selectedKeyboard": _limited_text(policy.get("selectedKeyboard"), "selected keyboard identifier"),
+        "lastLayouts": bounded_last_layouts,
+        "shortcutMode": shortcut_mode,
+        "rules": rules,
+        "focus": bounded_focus,
+    }
+
+
 def atomic_write_text(path: Path, text: str, mode: int = 0o600) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
@@ -116,7 +315,11 @@ def atomic_write_text(path: Path, text: str, mode: int = 0o600) -> None:
 
 def save_policy(policy: dict[str, Any], path: Path | None = None) -> None:
     target = path or policy_path()
-    atomic_write_text(target, json.dumps(policy, indent=2, sort_keys=True) + "\n")
+    validated = _validate_policy(policy)
+    encoded = json.dumps(validated, indent=2, sort_keys=True) + "\n"
+    if len(encoded.encode("utf-8")) > MAX_POLICY_BYTES:
+        raise KeyboardLayoutSwitcherError("data-limit-exceeded", "Keyboard Layout Switcher policy file is too large")
+    atomic_write_text(target, encoded)
 
 
 def _normalise_policy(loaded: dict[str, Any]) -> dict[str, Any]:
@@ -140,8 +343,17 @@ def load_policy(path: Path | None = None) -> dict[str, Any]:
     if not target.exists():
         return empty_policy()
     try:
-        loaded = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        with target.open("rb") as stream:
+            raw = stream.read(MAX_POLICY_BYTES + 1)
+        if len(raw) > MAX_POLICY_BYTES:
+            raise KeyboardLayoutSwitcherError(
+                "data-limit-exceeded",
+                "Keyboard Layout Switcher policy file is too large",
+            )
+        loaded = json.loads(raw.decode("utf-8"))
+    except KeyboardLayoutSwitcherError:
+        raise
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise KeyboardLayoutSwitcherError(
             "invalid-policy",
             "Keyboard Layout Switcher policy could not be read",
@@ -151,18 +363,23 @@ def load_policy(path: Path | None = None) -> dict[str, Any]:
         raise KeyboardLayoutSwitcherError(
             "invalid-policy", "Keyboard Layout Switcher policy must be a JSON object"
         )
-    normalised = _normalise_policy(loaded)
+    normalised = _validate_policy(_normalise_policy(loaded))
     if normalised != loaded:
         save_policy(normalised, target)
     return normalised
 
 
 def _command_detail(result: CommandResult) -> str:
-    return (result.stderr or result.stdout).strip()
+    return (result.stderr or result.stdout).strip()[:MAX_ERROR_DETAIL_CHARS]
 
 
 def _run_json(command: Sequence[str], runner: Runner) -> Any:
     result = runner(command)
+    if len(result.stdout.encode("utf-8")) + len(result.stderr.encode("utf-8")) > COMMAND_OUTPUT_LIMIT_BYTES:
+        raise KeyboardLayoutSwitcherError(
+            "command-output-too-large",
+            f"{command[0]} returned too much data",
+        )
     if result.returncode != 0:
         raise KeyboardLayoutSwitcherError("command-failed", f"{command[0]} command failed", _command_detail(result))
     try:
@@ -176,11 +393,20 @@ def hypr_keyboards(runner: Runner = default_runner) -> list[dict[str, Any]]:
     keyboards = payload.get("keyboards", []) if isinstance(payload, dict) else []
     if not isinstance(keyboards, list):
         raise KeyboardLayoutSwitcherError("invalid-hyprland-state", "Hyprland returned an invalid keyboard list")
+    _limited_list(keyboards, "devices", MAX_DEVICES)
     return [item for item in keyboards if isinstance(item, dict)]
 
 
 def _hyprland_device_identifier(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-")
+
+
+def _read_local_record(path: Path) -> str:
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_LOCAL_RECORD_BYTES + 1)
+    if len(raw) > MAX_LOCAL_RECORD_BYTES:
+        raise KeyboardLayoutSwitcherError("data-limit-exceeded", "Local device record is too large")
+    return raw.decode("utf-8")
 
 
 def pointer_macro_keyboard_names(
@@ -190,16 +416,20 @@ def pointer_macro_keyboard_names(
     """Find pointer event nodes that also advertise synthetic keyboard keys."""
     result: set[str] = set()
     try:
-        events = tuple(sys_input.glob("event*"))
+        events = []
+        for event in sys_input.glob("event*"):
+            if len(events) >= MAX_INPUT_EVENTS:
+                break
+            events.append(event)
     except OSError:
         return result
 
     for event in events:
         try:
-            device_number = (event / "dev").read_text(encoding="utf-8").strip()
-            kernel_name = (event / "device" / "name").read_text(encoding="utf-8").strip()
-            record = (udev_data / f"c{device_number}").read_text(encoding="utf-8")
-        except OSError:
+            device_number = _read_local_record(event / "dev").strip()
+            kernel_name = _read_local_record(event / "device" / "name").strip()
+            record = _read_local_record(udev_data / f"c{device_number}")
+        except (OSError, UnicodeDecodeError, KeyboardLayoutSwitcherError):
             continue
 
         properties: dict[str, str] = {}
@@ -274,19 +504,24 @@ def _layout_metadata(layout: str, variant: str, active_name: str = "") -> tuple[
 def _editable_path(layout: str) -> tuple[str, str]:
     candidate = xkb_symbols_dir() / layout
     if candidate.is_file():
-        return str(candidate), "mapping"
-    return str(input_config_path()), "configuration"
+        return _limited_text(str(candidate), "layout mapping path", MAX_PATH_CHARS), "mapping"
+    return _limited_text(str(input_config_path()), "input config path", MAX_PATH_CHARS), "configuration"
 
 
 def device_layouts(keyboard: dict[str, Any]) -> list[dict[str, Any]]:
-    raw_layouts = [part.strip() for part in str(keyboard.get("layout") or "").split(",")]
+    layout_config = _limited_text(keyboard.get("layout"), "keyboard layout configuration", MAX_FIELD_CHARS * 4)
+    variant_config = _limited_text(keyboard.get("variant"), "keyboard variant configuration", MAX_FIELD_CHARS * 4)
+    raw_layouts = [part.strip() for part in layout_config.split(",")]
     raw_layouts = [part for part in raw_layouts if part]
-    variants = _split_csv(keyboard.get("variant"), len(raw_layouts))
+    if len(raw_layouts) > MAX_LAYOUTS_PER_KEYBOARD:
+        raise KeyboardLayoutSwitcherError("data-limit-exceeded", "too many keyboard layouts")
+    variants = _split_csv(variant_config, len(raw_layouts))
     active_index = int(keyboard.get("active_layout_index", 0) or 0)
-    active_name = str(keyboard.get("active_keymap") or "")
+    active_name = _limited_text(keyboard.get("active_keymap"), "active layout name")
     result = []
     for index, layout in enumerate(raw_layouts):
-        variant = variants[index].strip()
+        layout = _limited_text(layout, "layout identifier")
+        variant = _limited_text(variants[index].strip(), "layout variant")
         name, brief = _layout_metadata(layout, variant, active_name if index == active_index else "")
         edit_path, edit_kind = _editable_path(layout)
         result.append(
@@ -309,7 +544,7 @@ def discover_keyboards(runner: Runner = default_runner) -> list[dict[str, Any]]:
     result = []
     pointer_macros = pointer_macro_keyboard_names()
     for raw in hypr_keyboards(runner):
-        name = str(raw.get("name") or "")
+        name = _limited_text(raw.get("name"), "keyboard name")
         if not _is_typing_keyboard(name) or name in pointer_macros:
             continue
         layouts = device_layouts(raw)
@@ -329,6 +564,8 @@ def discover_keyboards(runner: Runner = default_runner) -> list[dict[str, Any]]:
                 "activeIndex": active_index,
             }
         )
+        if len(result) > MAX_KEYBOARDS:
+            raise KeyboardLayoutSwitcherError("data-limit-exceeded", "too many keyboards")
     result.sort(key=lambda item: (not item["main"], item["name"].lower(), item["id"]))
     return result
 
@@ -392,17 +629,18 @@ def friendly_application_name(window_class: str) -> str:
 
 
 def running_applications(runner: Runner = default_runner) -> list[dict[str, str]]:
-    try:
-        payload = _run_json(["hyprctl", "-j", "clients"], runner)
-    except KeyboardLayoutSwitcherError:
-        return []
+    payload = _run_json(["hyprctl", "-j", "clients"], runner)
     if not isinstance(payload, list):
-        return []
+        raise KeyboardLayoutSwitcherError("invalid-hyprland-state", "Hyprland returned an invalid client list")
+    _limited_list(payload, "clients", MAX_CLIENTS)
     applications: dict[str, dict[str, str]] = {}
     for client in payload:
         if not isinstance(client, dict):
             continue
-        window_class = str(client.get("class") or client.get("initialClass") or "").strip()
+        window_class = _limited_text(
+            client.get("class") or client.get("initialClass") or "",
+            "window class",
+        ).strip()
         if not window_class:
             continue
         name = friendly_application_name(window_class)
@@ -410,6 +648,8 @@ def running_applications(runner: Runner = default_runner) -> list[dict[str, str]
             window_class,
             {"name": name, "windowClass": window_class},
         )
+        if len(applications) > MAX_APPLICATIONS:
+            raise KeyboardLayoutSwitcherError("data-limit-exceeded", "too many applications")
     return sorted(applications.values(), key=lambda item: (item["name"].casefold(), item["windowClass"]))
 
 
@@ -431,8 +671,8 @@ def snapshot(runner: Runner = default_runner, path: Path | None = None) -> dict[
         "activeRuleId": str(policy.get("focus", {}).get("ruleId") or ""),
         "rulePaused": bool(policy.get("focus", {}).get("paused")),
         "shortcutMode": shortcut,
-        "policyPath": str(path or policy_path()),
-        "inputConfigPath": str(input_config_path()),
+        "policyPath": _limited_text(str(path or policy_path()), "policy path", MAX_PATH_CHARS),
+        "inputConfigPath": _limited_text(str(input_config_path()), "input config path", MAX_PATH_CHARS),
     }
 
 
@@ -573,6 +813,11 @@ def save_rule(
     runner: Runner = default_runner,
     path: Path | None = None,
 ) -> dict[str, Any]:
+    application = _limited_text(application, "application name")
+    window_class = _limited_text(window_class, "window class")
+    layout_id = _limited_text(layout_id, "layout identifier")
+    keyboard = _limited_text(keyboard, "keyboard identifier")
+    identifier = _limited_text(identifier, "rule identifier")
     if not application.strip() or not window_class.strip() or not layout_id.strip() or not keyboard.strip():
         raise KeyboardLayoutSwitcherError("invalid-rule", "Application, window class, layout, and keyboard are required")
     if shortcuts not in ("normal", "follow", "primary"):
@@ -665,6 +910,7 @@ def focus_update(
     runner: Runner = default_runner,
     path: Path | None = None,
 ) -> dict[str, Any]:
+    window_class = _limited_text(window_class, "window class")
     policy = load_policy(path)
     current_focus = policy.get("focus", {})
     matching = _matching_rule(policy["rules"], window_class)
@@ -721,7 +967,10 @@ def focus_update(
 
 def focus_current(runner: Runner = default_runner, path: Path | None = None) -> dict[str, Any]:
     payload = _run_json(["hyprctl", "-j", "activewindow"], runner)
-    window_class = str(payload.get("class") or payload.get("initialClass") or "") if isinstance(payload, dict) else ""
+    window_class = _limited_text(
+        payload.get("class") or payload.get("initialClass") or "",
+        "active window class",
+    ) if isinstance(payload, dict) else ""
     return focus_update(window_class, runner, path)
 
 
@@ -737,6 +986,7 @@ def doctor(runner: Runner = default_runner, path: Path | None = None) -> dict[st
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="keyboard-layout-switcher")
+    parser.add_argument("--quiet", action="store_true")
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("snapshot")
     subparsers.add_parser("doctor")
@@ -814,20 +1064,35 @@ def dispatch(args: argparse.Namespace, runner: Runner = default_runner) -> dict[
     raise KeyboardLayoutSwitcherError("unknown-command", "Unknown command")
 
 
+def encode_response(payload: dict[str, Any], exit_code: int) -> tuple[bytes, int]:
+    encoded = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
+    if len(encoded) <= MAX_RESPONSE_BYTES:
+        return encoded, exit_code
+    fallback = KeyboardLayoutSwitcherError(
+        "response-too-large",
+        "Keyboard Layout Switcher produced too much data",
+    ).payload()
+    return (json.dumps(fallback, separators=(",", ":")) + "\n").encode("utf-8"), 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     try:
-        payload = dispatch(build_parser().parse_args(argv))
-        print(json.dumps(payload, separators=(",", ":")))
-        return 0
+        payload = dispatch(args)
+        encoded, exit_code = encode_response(payload, 0)
     except KeyboardLayoutSwitcherError as error:
-        print(json.dumps(error.payload(), separators=(",", ":")))
-        return 1
+        encoded, exit_code = encode_response(error.payload(), 1)
     except Exception as error:  # pragma: no cover - last-resort CLI boundary
         payload = KeyboardLayoutSwitcherError(
             "unexpected-error", "Keyboard Layout Switcher failed", str(error)
         ).payload()
-        print(json.dumps(payload, separators=(",", ":")))
-        return 1
+        encoded, exit_code = encode_response(payload, 1)
+    if not args.quiet:
+        try:
+            sys.stdout.buffer.write(encoded)
+        except BrokenPipeError:
+            return 1
+    return exit_code
 
 
 if __name__ == "__main__":

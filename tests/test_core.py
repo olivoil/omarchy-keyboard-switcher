@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -29,8 +31,12 @@ def keyboard(
 
 
 class FakeHyprRunner:
-    def __init__(self, keyboards=None, fail_verify: bool = False):
+    def __init__(self, keyboards=None, fail_verify: bool = False, clients=None):
         self.keyboards = keyboards or [keyboard()]
+        self.clients = clients if clients is not None else [
+            {"class": "com.nvidia.geforcenow"},
+            {"class": "t3code"},
+        ]
         self.fail_verify = fail_verify
         self.shortcut_follow = True
         self.window_class = ""
@@ -46,11 +52,7 @@ class FakeHyprRunner:
         if command[:3] == ["hyprctl", "-j", "activewindow"]:
             return core.CommandResult(0, json.dumps({"class": self.window_class}), "")
         if command[:3] == ["hyprctl", "-j", "clients"]:
-            return core.CommandResult(
-                0,
-                json.dumps([{"class": "com.nvidia.geforcenow"}, {"class": "t3code"}]),
-                "",
-            )
+            return core.CommandResult(0, json.dumps(self.clients), "")
         if command[:2] == ["hyprctl", "eval"]:
             self.shortcut_follow = "resolve_binds_by_sym = true" in command[2]
             return core.CommandResult(0, "ok\n", "")
@@ -100,6 +102,54 @@ class KeyboardLayoutSwitcherCoreTests(unittest.TestCase):
                 main=False,
             ),
         ]
+
+    def test_default_runner_times_out_a_stalled_child(self) -> None:
+        started = time.monotonic()
+        with patch.object(core, "COMMAND_TIMEOUT_SECONDS", 0.05):
+            with self.assertRaisesRegex(core.KeyboardLayoutSwitcherError, "did not finish") as raised:
+                core.default_runner([sys.executable, "-c", "import time; time.sleep(10)"])
+
+        self.assertEqual(raised.exception.code, "command-timeout")
+        self.assertLess(time.monotonic() - started, 1.0)
+
+    def test_default_runner_rejects_output_above_its_byte_ceiling(self) -> None:
+        with patch.object(core, "COMMAND_OUTPUT_LIMIT_BYTES", 1024):
+            with self.assertRaisesRegex(core.KeyboardLayoutSwitcherError, "too much data") as raised:
+                core.default_runner(
+                    [sys.executable, "-c", "import os; os.write(1, b'x' * 2048)"]
+                )
+
+        self.assertEqual(raised.exception.code, "command-output-too-large")
+
+    def test_snapshot_rejects_excessive_client_count(self) -> None:
+        clients = [{"class": f"app-{index}"} for index in range(core.MAX_CLIENTS + 1)]
+        with self.assertRaisesRegex(core.KeyboardLayoutSwitcherError, "too many clients") as raised:
+            core.snapshot(FakeHyprRunner(clients=clients), self.policy)
+
+        self.assertEqual(raised.exception.code, "data-limit-exceeded")
+
+    def test_snapshot_rejects_overlong_process_derived_fields(self) -> None:
+        runner = FakeHyprRunner([keyboard(name="x" * (core.MAX_FIELD_CHARS + 1))])
+        with self.assertRaisesRegex(core.KeyboardLayoutSwitcherError, "keyboard name is too long") as raised:
+            core.snapshot(runner, self.policy)
+
+        self.assertEqual(raised.exception.code, "data-limit-exceeded")
+
+    def test_policy_read_is_bounded(self) -> None:
+        self.policy.write_bytes(b" " * (core.MAX_POLICY_BYTES + 1))
+        with self.assertRaisesRegex(core.KeyboardLayoutSwitcherError, "policy file is too large") as raised:
+            core.load_policy(self.policy)
+
+        self.assertEqual(raised.exception.code, "data-limit-exceeded")
+
+    def test_cli_serialization_fails_closed_when_payload_is_too_large(self) -> None:
+        oversized = {"ok": True, "value": "x" * core.MAX_RESPONSE_BYTES}
+        encoded, exit_code = core.encode_response(oversized, 0)
+
+        self.assertLessEqual(len(encoded), core.MAX_RESPONSE_BYTES)
+        self.assertEqual(exit_code, 1)
+        payload = json.loads(encoded)
+        self.assertEqual(payload["error"]["code"], "response-too-large")
 
     def test_snapshot_uses_each_devices_configured_layouts(self) -> None:
         runner = FakeHyprRunner(

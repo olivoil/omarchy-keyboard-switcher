@@ -14,6 +14,7 @@ BarWidget {
   property bool backendBusy: false
   property string backendError: ""
   property bool refreshPending: false
+  readonly property int backendTimeoutMs: 5000
 
   readonly property string backendCommand: {
     var url = String(Qt.resolvedUrl("bin/keyboard-layout-switcher"))
@@ -62,13 +63,23 @@ BarWidget {
     return null
   }
 
+  function plainSharedText(value) {
+    return String(value || "")
+      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replace(/&/g, "\uff06")
+      .replace(/</g, "\u2039")
+      .replace(/>/g, "\u203a")
+  }
+
   function refresh() {
     if (snapshotProcess.running) {
       refreshPending = true
       return
     }
     refreshPending = false
+    snapshotProcess.timedOut = false
     snapshotProcess.command = [backendCommand, "snapshot"]
+    snapshotWatchdog.restart()
     snapshotProcess.running = true
   }
 
@@ -105,11 +116,14 @@ BarWidget {
       return
     applyProcess.command = [
       backendCommand,
+      "--quiet",
       "cycle",
       "--keyboard", selectedKeyboardId,
       "--direction", direction > 0 ? "next" : "previous"
     ]
     backendBusy = true
+    applyProcess.timedOut = false
+    applyWatchdog.restart()
     applyProcess.running = true
   }
 
@@ -142,12 +156,19 @@ BarWidget {
 
   Process {
     id: snapshotProcess
+    property bool timedOut: false
     stdout: StdioCollector {
       id: snapshotOutput
       waitForEnd: true
     }
     onExited: function(exitCode) {
+      snapshotWatchdog.stop()
       root.backendReady = true
+      if (timedOut) {
+        root.backendError = "Keyboard Layout Switcher timed out"
+        if (root.refreshPending) Qt.callLater(root.refresh)
+        return
+      }
       try {
         var payload = JSON.parse(String(snapshotOutput.text || "{}"))
         if (exitCode === 0 && payload.ok === true) {
@@ -165,12 +186,34 @@ BarWidget {
     }
   }
 
+  Timer {
+    id: snapshotWatchdog
+    interval: root.backendTimeoutMs
+    onTriggered: {
+      if (!snapshotProcess.running) return
+      snapshotProcess.timedOut = true
+      snapshotProcess.running = false
+    }
+  }
+
   Process {
     id: applyProcess
-    stdout: StdioCollector { waitForEnd: true }
+    property bool timedOut: false
     onExited: function() {
+      applyWatchdog.stop()
       root.backendBusy = false
+      if (timedOut) root.backendError = "Keyboard Layout Switcher timed out"
       refreshTimer.restart()
+    }
+  }
+
+  Timer {
+    id: applyWatchdog
+    interval: root.backendTimeoutMs
+    onTriggered: {
+      if (!applyProcess.running) return
+      applyProcess.timedOut = true
+      applyProcess.running = false
     }
   }
 
@@ -216,12 +259,12 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.indicatorText
+    text: root.plainSharedText(root.indicatorText)
     fontSize: Style.font.caption
     horizontalMargin: 7
     active: root.opened || root.backendBusy
     dimmed: root.backendReady && (root.backendError !== "" || root.keyboards.length === 0)
-    tooltipText: root.indicatorTooltip
+    tooltipText: root.plainSharedText(root.indicatorTooltip)
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.RightButton) root.cycleLayout(1)
       else if (buttonCode === Qt.MiddleButton) root.cycleLayout(-1)

@@ -14,7 +14,7 @@ class PluginContractTests(unittest.TestCase):
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "io.github.olivoil.omarchy-keyboard-switcher")
         self.assertEqual(manifest["name"], "Keyboard Layout Switcher")
-        self.assertEqual(manifest["version"], "0.0.7")
+        self.assertEqual(manifest["version"], "0.0.8")
         self.assertEqual(manifest["schemaVersion"], 1)
         self.assertEqual(set(manifest["kinds"]), {"service", "bar-widget"})
         self.assertEqual(manifest["barWidget"]["defaultSection"], "right")
@@ -58,7 +58,7 @@ class PluginContractTests(unittest.TestCase):
         self.assertIn("While focused, Super+S follows the S key in the app typing layout.", panel)
         self.assertIn('{ value: "normal", label: "Use main shortcut setting" }', panel)
         self.assertIn('{ value: "follow", label: "Follow app typing layout" }', panel)
-        self.assertIn('label: "Keep " + shortcutBaseName + " positions"', panel)
+        self.assertIn('label: plainSharedText("Keep " + shortcutBaseName + " positions")', panel)
         self.assertNotIn('text: "FIXED KEYS"', panel)
 
     def test_shortcut_preference_uses_lightweight_inline_chrome(self) -> None:
@@ -155,6 +155,39 @@ class PluginContractTests(unittest.TestCase):
     def test_widget_marks_the_open_panel_as_active(self) -> None:
         widget = (ROOT / "KeyboardLayoutSwitcher.qml").read_text(encoding="utf-8")
         self.assertIn("active: root.opened || root.backendBusy", widget)
+
+    def test_every_collected_backend_process_has_a_watchdog(self) -> None:
+        widget = (ROOT / "KeyboardLayoutSwitcher.qml").read_text(encoding="utf-8")
+        panel = (ROOT / "Panel.qml").read_text(encoding="utf-8")
+        service = (ROOT / "Service.qml").read_text(encoding="utf-8")
+
+        self.assertEqual(widget.count("StdioCollector"), 1)
+        self.assertEqual(panel.count("StdioCollector"), 2)
+        self.assertNotIn("StdioCollector", service)
+        self.assertIn("id: snapshotWatchdog", widget)
+        self.assertIn("id: snapshotWatchdog", panel)
+        self.assertIn("id: actionWatchdog", panel)
+        self.assertIn("id: restoreWatchdog", service)
+        self.assertIn("id: focusWatchdog", service)
+        self.assertIn("snapshotProcess.running = false", widget)
+        self.assertIn("snapshotProcess.running = false", panel)
+        self.assertIn("restoreProcess.running = false", service)
+
+    def test_process_derived_text_has_an_explicit_plain_text_boundary(self) -> None:
+        widget = (ROOT / "KeyboardLayoutSwitcher.qml").read_text(encoding="utf-8")
+        panel = (ROOT / "Panel.qml").read_text(encoding="utf-8")
+
+        self.assertIn("function plainSharedText(value)", widget)
+        self.assertIn("function plainSharedText(value)", panel)
+        self.assertIn("tooltipText: root.plainSharedText(root.indicatorTooltip)", widget)
+        self.assertIn("title: root.plainSharedText", panel)
+        self.assertIn("label: plainSharedText", panel)
+        self.assertIn('.replace(/</g, "\\u2039")', panel)
+        self.assertIn('.replace(/>/g, "\\u203a")', panel)
+        self.assertEqual(
+            panel.count("textFormat: Text.PlainText"),
+            panel.count("Text {")
+        )
 
     def test_mockups_are_preserved_as_the_design_reference(self) -> None:
         self.assertTrue((ROOT / "docs" / "mockups" / "keyboard-policy.html").is_file())

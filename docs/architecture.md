@@ -30,6 +30,22 @@ Service.qml ─── focus and reload events ───┘                    �
   keyboard, shortcut preference, application rules, and focus restoration
   state.
 
+## Shell data boundary
+
+All data entering the long-lived shell through the backend is bounded:
+
+- Each child command has a two-second deadline and a 256 KiB combined output
+  ceiling. Output is read incrementally, and the child is terminated on either
+  limit.
+- Device, layout, client, application, rule, field, path, policy-file, and
+  final-response sizes have explicit limits. Exceeding a limit returns a small
+  error instead of a partial snapshot.
+- The three QML processes that collect JSON have five-second watchdogs. Other
+  background actions use quiet mode and do not allocate an output collector.
+- Plugin-owned text uses `Text.PlainText`. Values passed into shared Omarchy
+  controls cross a plain-display boundary that removes control and markup
+  delimiters first.
+
 ## Switching transaction
 
 1. Refresh `hyprctl -j devices`.

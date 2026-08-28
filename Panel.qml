@@ -18,6 +18,7 @@ Panel {
   property var snapshot: ({})
   property bool busy: false
   property bool refreshing: false
+  readonly property int backendTimeoutMs: 5000
   property string notice: ""
   property bool noticeError: false
   property string pendingAction: ""
@@ -70,7 +71,7 @@ Panel {
   readonly property var ruleShortcutOptions: [
     { value: "normal", label: "Use main shortcut setting" },
     { value: "follow", label: "Follow app typing layout" },
-    { value: "primary", label: "Keep " + shortcutBaseName + " positions" }
+    { value: "primary", label: plainSharedText("Keep " + shortcutBaseName + " positions") }
   ]
   readonly property var keyboardOptions: {
     var result = []
@@ -78,9 +79,9 @@ Panel {
       var keyboard = keyboards[i]
       result.push({
         value: String(keyboard.id || ""),
-        label: String(keyboard.name || keyboard.id || "Unknown keyboard"),
-        description: String(keyboard.kind || "Keyboard") + " · "
-          + String(keyboard.currentName || "Unknown layout")
+        label: plainSharedText(keyboard.name || keyboard.id || "Unknown keyboard"),
+        description: plainSharedText(String(keyboard.kind || "Keyboard") + " · "
+          + String(keyboard.currentName || "Unknown layout"))
       })
     }
     return result
@@ -89,7 +90,7 @@ Panel {
     var result = keyboardOptions.slice(0)
     result.push({ value: "all", label: "All connected keyboards", description: "Explicitly target every compatible keyboard" })
     if (ruleKeyboard && ruleKeyboard !== "all" && !keyboardById(ruleKeyboard))
-      result.push({ value: ruleKeyboard, label: "Disconnected keyboard", description: ruleKeyboard })
+      result.push({ value: ruleKeyboard, label: "Disconnected keyboard", description: plainSharedText(ruleKeyboard) })
     return result
   }
   readonly property var ruleLayoutOptions: {
@@ -99,11 +100,11 @@ Panel {
     for (var i = 0; i < layouts.length; i++)
       result.push({
         value: String(layouts[i].id || ""),
-        label: String(layouts[i].name || layouts[i].id || "Unknown layout"),
-        description: String(layouts[i].brief || "KB")
+        label: plainSharedText(layouts[i].name || layouts[i].id || "Unknown layout"),
+        description: plainSharedText(layouts[i].brief || "KB")
       })
     if (ruleLayout && !optionExists(result, ruleLayout))
-      result.push({ value: ruleLayout, label: ruleLayout, description: "Unavailable on the selected keyboard" })
+      result.push({ value: ruleLayout, label: plainSharedText(ruleLayout), description: "Unavailable on the selected keyboard" })
     return result
   }
   readonly property var applicationOptions: {
@@ -111,11 +112,11 @@ Panel {
     for (var i = 0; i < applications.length; i++)
       result.push({
         value: String(applications[i].windowClass || ""),
-        label: String(applications[i].name || applications[i].windowClass || "Application"),
-        description: String(applications[i].windowClass || "")
+        label: plainSharedText(applications[i].name || applications[i].windowClass || "Application"),
+        description: plainSharedText(applications[i].windowClass || "")
       })
     if (ruleWindowClass && !optionExists(result, ruleWindowClass))
-      result.push({ value: ruleWindowClass, label: ruleApplication || ruleWindowClass, description: ruleWindowClass })
+      result.push({ value: ruleWindowClass, label: plainSharedText(ruleApplication || ruleWindowClass), description: plainSharedText(ruleWindowClass) })
     return result
   }
   readonly property var filteredLayouts: {
@@ -134,6 +135,14 @@ Panel {
     for (var i = 0; i < options.length; i++)
       if (String(options[i].value) === String(value)) return true
     return false
+  }
+
+  function plainSharedText(value) {
+    return String(value || "")
+      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replace(/&/g, "\uff06")
+      .replace(/</g, "\u2039")
+      .replace(/>/g, "\u203a")
   }
 
   function keyboardById(identifier) {
@@ -215,7 +224,9 @@ Panel {
   function refresh() {
     if (snapshotProcess.running) return
     refreshing = true
+    snapshotProcess.timedOut = false
     snapshotProcess.command = [backendCommand, "snapshot"]
+    snapshotWatchdog.restart()
     snapshotProcess.running = true
   }
 
@@ -238,7 +249,9 @@ Panel {
     notice = ""
     noticeError = false
     busy = true
+    actionProcess.timedOut = false
     actionProcess.command = command
+    actionWatchdog.restart()
     actionProcess.running = true
   }
 
@@ -324,12 +337,19 @@ Panel {
 
   Process {
     id: snapshotProcess
+    property bool timedOut: false
     stdout: StdioCollector {
       id: snapshotOutput
       waitForEnd: true
     }
     onExited: function(exitCode) {
+      snapshotWatchdog.stop()
       root.refreshing = false
+      if (timedOut) {
+        root.notice = "Keyboard Layout Switcher timed out"
+        root.noticeError = true
+        return
+      }
       try {
         var payload = root.parsePayload(snapshotOutput.text, exitCode)
         root.snapshot = payload
@@ -344,14 +364,32 @@ Panel {
     }
   }
 
+  Timer {
+    id: snapshotWatchdog
+    interval: root.backendTimeoutMs
+    onTriggered: {
+      if (!snapshotProcess.running) return
+      snapshotProcess.timedOut = true
+      snapshotProcess.running = false
+    }
+  }
+
   Process {
     id: actionProcess
+    property bool timedOut: false
     stdout: StdioCollector {
       id: actionOutput
       waitForEnd: true
     }
     onExited: function(exitCode) {
+      actionWatchdog.stop()
       root.busy = false
+      if (timedOut) {
+        root.notice = "Keyboard Layout Switcher timed out"
+        root.noticeError = true
+        root.pendingAction = ""
+        return
+      }
       try {
         var payload = root.parsePayload(actionOutput.text, exitCode)
         root.notice = ""
@@ -365,6 +403,16 @@ Panel {
         root.noticeError = true
       }
       root.pendingAction = ""
+    }
+  }
+
+  Timer {
+    id: actionWatchdog
+    interval: root.backendTimeoutMs
+    onTriggered: {
+      if (!actionProcess.running) return
+      actionProcess.timedOut = true
+      actionProcess.running = false
     }
   }
 
@@ -423,16 +471,17 @@ Panel {
 
           PanelHero {
             width: parent.width
-            title: root.view === "rule"
+            title: root.plainSharedText(root.view === "rule"
               ? (root.editingRuleId ? "Edit app rule" : "New app rule")
-              : root.currentLayout ? String(root.currentLayout.name || "Unknown layout") : "No keyboard"
-            meta: root.view === "rule" ? "Focused windows only"
-              : root.selectedKeyboard ? String(root.selectedKeyboard.name || root.selectedKeyboard.id) : "Connect a keyboard"
+              : root.currentLayout ? String(root.currentLayout.name || "Unknown layout") : "No keyboard")
+            meta: root.plainSharedText(root.view === "rule" ? "Focused windows only"
+              : root.selectedKeyboard ? String(root.selectedKeyboard.name || root.selectedKeyboard.id) : "Connect a keyboard")
             detail: ""
             foreground: root.contentForeground
             fontFamily: root.contentFontFamily
             iconComponent: Component {
               Text {
+                textFormat: Text.PlainText
                 text: "\uf11c"
                 color: root.contentForeground
                 font.family: root.contentFontFamily
@@ -450,6 +499,7 @@ Panel {
 
                 Text {
                   id: badgeText
+                  textFormat: Text.PlainText
                   anchors.centerIn: parent
                   text: root.currentLayout ? String(root.currentLayout.brief || "KB") : ""
                   color: root.contentDim
@@ -468,6 +518,7 @@ Panel {
             color: Style.selectedFillFor(root.contentForeground, Color.accent)
 
             Text {
+              textFormat: Text.PlainText
               anchors.fill: parent
               anchors.leftMargin: Style.space(10)
               verticalAlignment: Text.AlignVCenter
@@ -508,6 +559,7 @@ Panel {
             }
 
             Text {
+              textFormat: Text.PlainText
               visible: root.keyboards.length === 0
               width: parent.width
               text: "Keyboard Layout Switcher could not find a physical keyboard."
@@ -594,6 +646,7 @@ Panel {
                         spacing: Style.space(8)
 
                         Text {
+                          textFormat: Text.PlainText
                           text: String(layoutRow.modelData.brief || "KB")
                           color: layoutRow.modelData.current === true ? Color.accent : root.contentDim
                           font.family: root.contentFontFamily
@@ -606,6 +659,7 @@ Panel {
                           Layout.fillWidth: true
                           spacing: root.supportingTextGap
                           Text {
+                            textFormat: Text.PlainText
                             width: parent.width
                             text: String(layoutRow.modelData.name || "Unknown layout")
                             color: root.contentForeground
@@ -615,6 +669,7 @@ Panel {
                             elide: Text.ElideRight
                           }
                           Text {
+                            textFormat: Text.PlainText
                             width: parent.width
                             text: layoutRow.modelData.editKind === "mapping"
                               ? "Custom XKB symbols" : "Configured in Hyprland"
@@ -674,6 +729,7 @@ Panel {
               }
 
               Text {
+                textFormat: Text.PlainText
                 visible: root.rules.length === 0
                 width: parent.width
                 text: "Switch layouts when an app has focus."
@@ -710,6 +766,7 @@ Panel {
                         spacing: Style.space(8)
 
                         Text {
+                          textFormat: Text.PlainText
                           text: "\uf2d0"
                           color: root.contentDim
                           font.family: root.contentFontFamily
@@ -720,6 +777,7 @@ Panel {
                           Layout.fillWidth: true
                           spacing: root.supportingTextGap
                           Text {
+                            textFormat: Text.PlainText
                             width: parent.width
                             text: String(ruleRow.modelData.application || ruleRow.modelData.windowClass || "Application")
                             color: root.contentForeground
@@ -729,6 +787,7 @@ Panel {
                             elide: Text.ElideRight
                           }
                           Text {
+                            textFormat: Text.PlainText
                             width: parent.width
                             property var matchedLayout: root.layoutForRule(ruleRow.modelData)
                             text: String(matchedLayout ? matchedLayout.name : ruleRow.modelData.layout)
@@ -770,6 +829,7 @@ Panel {
                       spacing: root.sectionContentGap
 
                       Text {
+                        textFormat: Text.PlainText
                         width: parent.width - Style.space(50)
                         text: "Window class: " + String(ruleRow.modelData.windowClass || "")
                           + "\nRestore on leave: " + (ruleRow.modelData.restore === false ? "No" : "Yes")
@@ -865,6 +925,7 @@ Panel {
                     spacing: root.supportingTextGap
 
                     Text {
+                      textFormat: Text.PlainText
                       width: parent.width
                       text: "Keep " + root.shortcutBaseName + " positions"
                       color: root.contentForeground
@@ -874,6 +935,7 @@ Panel {
                       wrapMode: Text.WordWrap
                     }
                     Text {
+                      textFormat: Text.PlainText
                       width: parent.width
                       text: root.snapshot.shortcutMode === "primary"
                         ? "Super+S stays where S is in " + root.shortcutBaseName + "."
@@ -915,6 +977,7 @@ Panel {
             spacing: root.sectionGap
 
             Text {
+              textFormat: Text.PlainText
               width: parent.width
               text: "Choose a running application and what should happen only while one of its windows has focus."
               color: root.contentDim
@@ -942,6 +1005,7 @@ Panel {
                 }
               }
               Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: root.ruleWindowClass ? "Window class: " + root.ruleWindowClass : "Focus an application, then reopen this form."
                 color: root.contentDim
@@ -1030,6 +1094,7 @@ Panel {
                 onChanged: function(value) { root.ruleShortcuts = value }
               }
               Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: root.ruleShortcuts === "follow"
                   ? "While focused, Super+S follows the S key in the app typing layout."
@@ -1067,6 +1132,7 @@ Panel {
           }
 
           Text {
+            textFormat: Text.PlainText
             visible: root.noticeError && root.notice !== ""
             width: parent.width
             text: root.notice

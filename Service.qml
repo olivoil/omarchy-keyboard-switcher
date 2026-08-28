@@ -12,6 +12,7 @@ Item {
   property var manifest: null
   property string lastResult: ""
   property bool focusPending: false
+  readonly property int backendTimeoutMs: 5000
 
   readonly property string backendCommand: {
     var source = manifest && manifest.__sourceDir ? String(manifest.__sourceDir) : ""
@@ -20,7 +21,9 @@ Item {
 
   function restore() {
     if (restoreProcess.running) return
-    restoreProcess.command = [backendCommand, "restore"]
+    restoreProcess.timedOut = false
+    restoreProcess.command = [backendCommand, "--quiet", "restore"]
+    restoreWatchdog.restart()
     restoreProcess.running = true
   }
 
@@ -30,13 +33,15 @@ Item {
       return
     }
     focusPending = false
-    focusProcess.command = [backendCommand, "focus-current"]
+    focusProcess.timedOut = false
+    focusProcess.command = [backendCommand, "--quiet", "focus-current"]
+    focusWatchdog.restart()
     focusProcess.running = true
   }
 
   Component.onCompleted: initialRestore.restart()
   Component.onDestruction: Quickshell.execDetached([
-    backendCommand, "focus-update", "--window-class", ""
+    backendCommand, "--quiet", "focus-update", "--window-class", ""
   ])
 
   Timer {
@@ -66,25 +71,42 @@ Item {
 
   Process {
     id: restoreProcess
-    stdout: StdioCollector {
-      id: restoreOutput
-      waitForEnd: true
-    }
-    onExited: {
-      root.lastResult = String(restoreOutput.text || "")
+    property bool timedOut: false
+    onExited: function(exitCode) {
+      restoreWatchdog.stop()
+      root.lastResult = timedOut ? "restore timed out" : (exitCode === 0 ? "restore complete" : "restore failed")
       root.reconcileFocus()
+    }
+  }
+
+  Timer {
+    id: restoreWatchdog
+    interval: root.backendTimeoutMs
+    onTriggered: {
+      if (!restoreProcess.running) return
+      restoreProcess.timedOut = true
+      restoreProcess.running = false
     }
   }
 
   Process {
     id: focusProcess
-    stdout: StdioCollector {
-      id: focusOutput
-      waitForEnd: true
-    }
-    onExited: {
-      root.lastResult = String(focusOutput.text || "")
+    property bool timedOut: false
+    onExited: function(exitCode) {
+      focusWatchdog.stop()
+      root.lastResult = timedOut ? "focus update timed out" : (exitCode === 0 ? "focus update complete" : "focus update failed")
       if (root.focusPending) Qt.callLater(root.reconcileFocus)
+    }
+  }
+
+
+  Timer {
+    id: focusWatchdog
+    interval: root.backendTimeoutMs
+    onTriggered: {
+      if (!focusProcess.running) return
+      focusProcess.timedOut = true
+      focusProcess.running = false
     }
   }
 
