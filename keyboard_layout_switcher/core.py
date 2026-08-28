@@ -209,6 +209,50 @@ def hypr_keyboards(runner: Runner = default_runner) -> list[dict[str, Any]]:
     return [item for item in keyboards if isinstance(item, dict)]
 
 
+def _hyprland_device_identifier(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-")
+
+
+def pointer_macro_keyboard_names(
+    sys_input: Path = Path("/sys/class/input"),
+    udev_data: Path = Path("/run/udev/data"),
+) -> set[str]:
+    """Find pointer event nodes that also advertise synthetic keyboard keys."""
+    result: set[str] = set()
+    try:
+        events = tuple(sys_input.glob("event*"))
+    except OSError:
+        return result
+
+    for event in events:
+        try:
+            device_number = (event / "dev").read_text(encoding="utf-8").strip()
+            kernel_name = (event / "device" / "name").read_text(encoding="utf-8").strip()
+            record = (udev_data / f"c{device_number}").read_text(encoding="utf-8")
+        except OSError:
+            continue
+
+        properties: dict[str, str] = {}
+        links: list[str] = []
+        for line in record.splitlines():
+            if line.startswith("E:") and "=" in line:
+                key, value = line[2:].split("=", 1)
+                properties[key] = value
+            elif line.startswith("S:"):
+                links.append(line[2:])
+
+        is_combined_pointer = (
+            properties.get("ID_INPUT_MOUSE") == "1"
+            and properties.get("ID_INPUT_KEYBOARD") == "1"
+            and any(link.endswith("event-mouse") for link in links)
+            and not any(link.endswith("event-kbd") for link in links)
+        )
+        if is_combined_pointer and kernel_name:
+            result.add(_hyprland_device_identifier(kernel_name))
+
+    return result
+
+
 def _is_typing_keyboard(name: str) -> bool:
     return bool(name) and not UNTYPED_KEYBOARDS.search(name)
 
@@ -293,9 +337,10 @@ def device_layouts(keyboard: dict[str, Any]) -> list[dict[str, Any]]:
 
 def discover_keyboards(runner: Runner = default_runner) -> list[dict[str, Any]]:
     result = []
+    pointer_macros = pointer_macro_keyboard_names()
     for raw in hypr_keyboards(runner):
         name = str(raw.get("name") or "")
-        if not _is_typing_keyboard(name):
+        if not _is_typing_keyboard(name) or name in pointer_macros:
             continue
         layouts = device_layouts(raw)
         active_index = int(raw.get("active_layout_index", 0) or 0)

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.olivoil.omarchy-keyboard-switcher",
   "name": "Keyboard Layout Switcher",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "author": "Olivier Melcher",
   "description": "Switch keyboard layouts from the Omarchy bar.",
   "license": "MIT",

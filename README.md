@@ -99,6 +99,18 @@ omarchy plugin disable omarchy.keyboard-layout
 The bar shows the main keyboard's layout. If other keyboards differ, it adds a
 count such as `DH +2`; the tooltip lists each connected keyboard.
 
+### Lock screen shortcut
+
+Hyprland can keep a layout shortcut available while the session is locked. Add
+this optional binding to `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("CTRL + ALT + SPACE", "Cycle keyboard layout", "omarchy-shell io.github.olivoil.omarchy-keyboard-switcher next", { locked = true })
+```
+
+`Ctrl+Alt+Space` then cycles the keyboard selected in the plugin, including on
+the lock screen.
+
 ## Remove
 
 Remove Keyboard Layout Switcher with the standard Omarchy plugin command:

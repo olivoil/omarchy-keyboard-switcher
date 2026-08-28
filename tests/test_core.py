@@ -160,6 +160,58 @@ class KeyboardLayoutSwitcherCoreTests(unittest.TestCase):
             ],
         )
 
+    def test_pointer_macro_interface_is_not_a_typing_keyboard(self) -> None:
+        sys_input = self.root / "sys" / "class" / "input"
+        event = sys_input / "event12"
+        event.mkdir(parents=True)
+        (event / "dev").write_text("13:76\n", encoding="utf-8")
+        (event / "device").mkdir()
+        (event / "device" / "name").write_text("Logitech PRO X\n", encoding="utf-8")
+
+        udev_data = self.root / "run" / "udev" / "data"
+        udev_data.mkdir(parents=True)
+        (udev_data / "c13:76").write_text(
+            "S:input/by-id/usb-Logitech_USB_Receiver-if02-event-mouse\n"
+            "E:ID_INPUT_MOUSE=1\n"
+            "E:ID_INPUT_KEYBOARD=1\n",
+            encoding="utf-8",
+        )
+
+        keyboard_event = sys_input / "event13"
+        keyboard_event.mkdir()
+        (keyboard_event / "dev").write_text("13:77\n", encoding="utf-8")
+        (keyboard_event / "device").mkdir()
+        (keyboard_event / "device" / "name").write_text("Keyboard with pointer\n", encoding="utf-8")
+        (udev_data / "c13:77").write_text(
+            "S:input/by-id/usb-Keyboard-event-mouse\n"
+            "S:input/by-id/usb-Keyboard-event-kbd\n"
+            "E:ID_INPUT_MOUSE=1\n"
+            "E:ID_INPUT_KEYBOARD=1\n",
+            encoding="utf-8",
+        )
+
+        self.assertEqual(
+            core.pointer_macro_keyboard_names(sys_input, udev_data),
+            {"logitech-pro-x"},
+        )
+
+    def test_discovery_filters_pointer_macro_interfaces(self) -> None:
+        runner = FakeHyprRunner(
+            [keyboard(), keyboard("logitech-pro-x", main=False)]
+        )
+
+        with patch.object(
+            core,
+            "pointer_macro_keyboard_names",
+            return_value={"logitech-pro-x"},
+        ):
+            discovered = core.discover_keyboards(runner)
+
+        self.assertEqual(
+            [item["id"] for item in discovered],
+            ["at-translated-set-2-keyboard"],
+        )
+
     def test_custom_layout_edits_its_user_file_and_stock_layout_edits_input_config(self) -> None:
         self.xkb.mkdir(parents=True)
         custom = self.xkb / "colemak_dh"

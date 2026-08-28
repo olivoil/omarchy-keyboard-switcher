@@ -38,8 +38,9 @@ Panel {
   readonly property color contentDim: Qt.darker(contentForeground, 1.5)
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property int sectionGap: Style.space(12)
-  readonly property int sectionContentGap: Style.space(7)
-  readonly property int supportingTextGap: Style.space(3)
+  readonly property int sectionContentGap: Style.space(6)
+  readonly property int supportingTextGap: Style.space(2)
+  readonly property int interItemGap: Style.space(1)
   readonly property int sectionLeadHeight: sectionGap - sectionContentGap
   readonly property int sectionHeaderHeight: Style.space(30)
   readonly property var keyboards: Array.isArray(snapshot.keyboards) ? snapshot.keyboards : []
@@ -488,12 +489,10 @@ Panel {
             Column {
               visible: root.keyboards.length > 1
               width: parent.width
-              spacing: Style.space(7)
+              spacing: root.sectionContentGap
 
-              PanelSectionHeader {
+              SectionHeading {
                 text: "KEYBOARD TO CHANGE"
-                foreground: root.contentForeground
-                fontFamily: root.contentFontFamily
               }
 
               SearchableDropdown {
@@ -568,100 +567,107 @@ Panel {
                 foreground: root.contentForeground
               }
 
-              Repeater {
-                model: root.filteredLayouts
+              Column {
+                id: layoutList
+                width: parent.width
+                spacing: 0
 
-                delegate: Column {
-                  id: layoutRow
-                  required property var modelData
-                  required property int index
-                  width: contentColumn.width
-                  spacing: 0
+                Repeater {
+                  model: root.filteredLayouts
 
-                  Rectangle {
-                    id: layoutSurface
-                    width: parent.width
-                    height: Style.space(58)
-                    radius: Style.cornerRadius
-                    color: layoutRow.modelData.current === true
-                      ? Style.selectedFillFor(root.contentForeground, Color.accent)
-                      : layoutClickArea.containsMouse
-                        ? Style.hoverFillFor(root.contentForeground, Color.accent)
-                      : "transparent"
+                  delegate: Column {
+                    id: layoutRow
+                    required property var modelData
+                    required property int index
+                    width: layoutList.width
+                    spacing: 0
 
-                    readonly property bool canSwitch: !root.busy
-                      && root.snapshot.keydConflict !== true
-                      && layoutRow.modelData.current !== true
+                    Rectangle {
+                      id: layoutSurface
+                      width: parent.width
+                      height: Style.space(58)
+                      radius: Style.cornerRadius
+                      color: layoutRow.modelData.current === true
+                        ? Style.selectedFillFor(root.contentForeground, Color.accent)
+                        : layoutClickArea.containsMouse
+                          ? Style.hoverFillFor(root.contentForeground, Color.accent)
+                        : "transparent"
 
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                      readonly property bool canSwitch: !root.busy
+                        && root.snapshot.keydConflict !== true
+                        && layoutRow.modelData.current !== true
 
-                    MouseArea {
-                      id: layoutClickArea
-                      anchors.fill: parent
-                      enabled: layoutSurface.canSwitch
-                      hoverEnabled: true
-                      cursorShape: Qt.PointingHandCursor
-                      onClicked: root.applyLayout(layoutRow.modelData)
-                    }
+                      Behavior on color { ColorAnimation { duration: 120 } }
 
-                    RowLayout {
-                      anchors.fill: parent
-                      anchors.leftMargin: Style.space(11)
-                      anchors.rightMargin: Style.space(7)
-                      spacing: Style.space(8)
-
-                      Text {
-                        text: String(layoutRow.modelData.brief || "KB")
-                        color: layoutRow.modelData.current === true ? Color.accent : root.contentDim
-                        font.family: root.contentFontFamily
-                        font.pixelSize: Style.font.caption
-                        font.bold: true
-                        Layout.preferredWidth: Style.space(30)
+                      MouseArea {
+                        id: layoutClickArea
+                        anchors.fill: parent
+                        enabled: layoutSurface.canSwitch
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.applyLayout(layoutRow.modelData)
                       }
 
-                      Column {
-                        Layout.fillWidth: true
-                        spacing: root.supportingTextGap
+                      RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Style.space(11)
+                        anchors.rightMargin: Style.space(7)
+                        spacing: Style.space(8)
+
                         Text {
-                          width: parent.width
-                          text: String(layoutRow.modelData.name || "Unknown layout")
-                          color: root.contentForeground
-                          font.family: root.contentFontFamily
-                          font.pixelSize: Style.font.body
-                          font.bold: layoutRow.modelData.current === true
-                          elide: Text.ElideRight
-                        }
-                        Text {
-                          width: parent.width
-                          text: layoutRow.modelData.editKind === "mapping"
-                            ? "Custom XKB symbols" : "Configured in Hyprland"
-                          color: root.contentDim
+                          text: String(layoutRow.modelData.brief || "KB")
+                          color: layoutRow.modelData.current === true ? Color.accent : root.contentDim
                           font.family: root.contentFontFamily
                           font.pixelSize: Style.font.caption
-                          elide: Text.ElideRight
+                          font.bold: true
+                          Layout.preferredWidth: Style.space(30)
+                        }
+
+                        Column {
+                          Layout.fillWidth: true
+                          spacing: root.supportingTextGap
+                          Text {
+                            width: parent.width
+                            text: String(layoutRow.modelData.name || "Unknown layout")
+                            color: root.contentForeground
+                            font.family: root.contentFontFamily
+                            font.pixelSize: Style.font.body
+                            font.bold: layoutRow.modelData.current === true
+                            elide: Text.ElideRight
+                          }
+                          Text {
+                            width: parent.width
+                            text: layoutRow.modelData.editKind === "mapping"
+                              ? "Custom XKB symbols" : "Configured in Hyprland"
+                            color: root.contentDim
+                            font.family: root.contentFontFamily
+                            font.pixelSize: Style.font.caption
+                            elide: Text.ElideRight
+                          }
+                        }
+
+                        Button {
+                          iconText: "\uf044"
+                          tooltipText: layoutRow.modelData.editKind === "mapping"
+                            ? "Edit layout mapping" : "Edit keyboard configuration"
+                          enabled: !root.busy
+                          Layout.preferredWidth: Style.space(34)
+                          Layout.minimumWidth: Style.space(34)
+                          Layout.maximumWidth: Style.space(34)
+                          Layout.alignment: Qt.AlignVCenter
+                          horizontalPadding: Style.space(7)
+                          verticalPadding: Style.space(5)
+                          onClicked: root.editLayout(layoutRow.modelData)
                         }
                       }
-
-                      Button {
-                        iconText: "\uf044"
-                        tooltipText: layoutRow.modelData.editKind === "mapping"
-                          ? "Edit layout mapping" : "Edit keyboard configuration"
-                        enabled: !root.busy
-                        Layout.preferredWidth: Style.space(34)
-                        Layout.minimumWidth: Style.space(34)
-                        Layout.maximumWidth: Style.space(34)
-                        Layout.alignment: Qt.AlignVCenter
-                        horizontalPadding: Style.space(7)
-                        verticalPadding: Style.space(5)
-                        onClicked: root.editLayout(layoutRow.modelData)
-                      }
                     }
-                  }
-                  PanelSeparator {
-                    visible: layoutRow.index < root.filteredLayouts.length - 1
-                    width: parent.width
-                    foreground: root.contentForeground
-                    strength: 0.07
+                    PanelSeparator {
+                      visible: layoutRow.index < root.filteredLayouts.length - 1
+                      width: parent.width
+                      height: root.interItemGap
+                      foreground: root.contentForeground
+                      strength: 0.07
+                    }
                   }
                 }
               }
@@ -698,142 +704,143 @@ Panel {
                 wrapMode: Text.WordWrap
               }
 
-              Repeater {
-                model: root.rules
+              Column {
+                id: ruleList
+                width: parent.width
+                spacing: root.interItemGap
 
-                delegate: Column {
-                  id: ruleRow
-                  required property var modelData
-                  required property int index
-                  width: contentColumn.width
-                  spacing: Style.space(5)
+                Repeater {
+                  model: root.rules
 
-                  Rectangle {
-                    width: parent.width
-                    height: Style.space(56)
-                    color: "transparent"
+                  delegate: Column {
+                    id: ruleRow
+                    required property var modelData
+                    required property int index
+                    width: ruleList.width
+                    spacing: 0
 
-                    RowLayout {
-                      anchors.fill: parent
-                      anchors.leftMargin: Style.space(9)
-                      anchors.rightMargin: Style.space(7)
-                      spacing: Style.space(8)
+                    Rectangle {
+                      width: parent.width
+                      height: Style.space(56)
+                      color: "transparent"
 
-                      Text {
-                        text: "\uf2d0"
-                        color: root.contentDim
-                        font.family: root.contentFontFamily
-                        font.pixelSize: Style.font.body
-                        Layout.preferredWidth: Style.space(30)
-                      }
-                      Column {
-                        Layout.fillWidth: true
-                        spacing: root.supportingTextGap
+                      RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Style.space(9)
+                        anchors.rightMargin: Style.space(7)
+                        spacing: Style.space(8)
+
                         Text {
-                          width: parent.width
-                          text: String(ruleRow.modelData.application || ruleRow.modelData.windowClass || "Application")
-                          color: root.contentForeground
-                          font.family: root.contentFontFamily
-                          font.pixelSize: Style.font.body
-                          font.bold: true
-                          elide: Text.ElideRight
-                        }
-                        Text {
-                          width: parent.width
-                          property var matchedLayout: root.layoutForRule(ruleRow.modelData)
-                          text: String(matchedLayout ? matchedLayout.name : ruleRow.modelData.layout)
-                            + " on " + (ruleRow.modelData.keyboard === "all" ? "all keyboards"
-                              : (root.keyboardById(ruleRow.modelData.keyboard)
-                                ? root.keyboardById(ruleRow.modelData.keyboard).name : "disconnected keyboard"))
+                          text: "\uf2d0"
                           color: root.contentDim
                           font.family: root.contentFontFamily
-                          font.pixelSize: Style.font.caption
-                          elide: Text.ElideRight
+                          font.pixelSize: Style.font.body
+                          Layout.preferredWidth: Style.space(30)
+                        }
+                        Column {
+                          Layout.fillWidth: true
+                          spacing: root.supportingTextGap
+                          Text {
+                            width: parent.width
+                            text: String(ruleRow.modelData.application || ruleRow.modelData.windowClass || "Application")
+                            color: root.contentForeground
+                            font.family: root.contentFontFamily
+                            font.pixelSize: Style.font.body
+                            font.bold: true
+                            elide: Text.ElideRight
+                          }
+                          Text {
+                            width: parent.width
+                            property var matchedLayout: root.layoutForRule(ruleRow.modelData)
+                            text: String(matchedLayout ? matchedLayout.name : ruleRow.modelData.layout)
+                              + " on " + (ruleRow.modelData.keyboard === "all" ? "all keyboards"
+                                : (root.keyboardById(ruleRow.modelData.keyboard)
+                                  ? root.keyboardById(ruleRow.modelData.keyboard).name : "disconnected keyboard"))
+                            color: root.contentDim
+                            font.family: root.contentFontFamily
+                            font.pixelSize: Style.font.caption
+                            elide: Text.ElideRight
+                          }
+                        }
+                        Button {
+                          text: ruleRow.modelData.enabled === false ? "OFF" : "ON"
+                          selected: ruleRow.modelData.enabled !== false
+                          enabled: !root.busy
+                          fontSize: Style.font.caption
+                          horizontalPadding: Style.space(7)
+                          verticalPadding: Style.space(5)
+                          onClicked: root.toggleRule(ruleRow.modelData)
+                        }
+                        Button {
+                          iconText: root.expandedRuleId === String(ruleRow.modelData.id) ? "\uf077" : "\uf078"
+                          tooltipText: "Rule details"
+                          horizontalPadding: Style.space(7)
+                          verticalPadding: Style.space(5)
+                          onClicked: root.expandedRuleId = root.expandedRuleId === String(ruleRow.modelData.id)
+                            ? "" : String(ruleRow.modelData.id)
                         }
                       }
-                      Button {
-                        text: ruleRow.modelData.enabled === false ? "OFF" : "ON"
-                        selected: ruleRow.modelData.enabled !== false
-                        enabled: !root.busy
-                        fontSize: Style.font.caption
-                        horizontalPadding: Style.space(7)
-                        verticalPadding: Style.space(5)
-                        onClicked: root.toggleRule(ruleRow.modelData)
-                      }
-                      Button {
-                        iconText: root.expandedRuleId === String(ruleRow.modelData.id) ? "\uf077" : "\uf078"
-                        tooltipText: "Rule details"
-                        horizontalPadding: Style.space(7)
-                        verticalPadding: Style.space(5)
-                        onClicked: root.expandedRuleId = root.expandedRuleId === String(ruleRow.modelData.id)
-                          ? "" : String(ruleRow.modelData.id)
-                      }
-                    }
-                  }
-
-                  Column {
-                    visible: root.expandedRuleId === String(ruleRow.modelData.id)
-                    width: parent.width
-                    leftPadding: Style.space(45)
-                    rightPadding: Style.space(5)
-                    spacing: Style.space(7)
-
-                    Text {
-                      width: parent.width - Style.space(50)
-                      text: "Window class: " + String(ruleRow.modelData.windowClass || "")
-                        + "\nRestore on leave: " + (ruleRow.modelData.restore === false ? "No" : "Yes")
-                        + "\nShortcuts: " + root.shortcutRuleLabel(ruleRow.modelData.shortcuts)
-                      color: root.contentDim
-                      font.family: root.contentFontFamily
-                      font.pixelSize: Style.font.caption
-                      wrapMode: Text.WrapAnywhere
                     }
 
-                    RowLayout {
-                      width: parent.width - Style.space(50)
-                      Button {
-                        text: "EDIT"
-                        enabled: !root.busy
-                        fontSize: Style.font.caption
-                        horizontalPadding: Style.space(8)
-                        verticalPadding: Style.space(5)
-                        onClicked: root.beginRule(ruleRow.modelData)
+                    Column {
+                      visible: root.expandedRuleId === String(ruleRow.modelData.id)
+                      width: parent.width
+                      leftPadding: Style.space(45)
+                      rightPadding: Style.space(5)
+                      bottomPadding: root.sectionContentGap
+                      spacing: root.sectionContentGap
+
+                      Text {
+                        width: parent.width - Style.space(50)
+                        text: "Window class: " + String(ruleRow.modelData.windowClass || "")
+                          + "\nRestore on leave: " + (ruleRow.modelData.restore === false ? "No" : "Yes")
+                          + "\nShortcuts: " + root.shortcutRuleLabel(ruleRow.modelData.shortcuts)
+                        color: root.contentDim
+                        font.family: root.contentFontFamily
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.WrapAnywhere
                       }
-                      Button {
-                        visible: root.confirmDeleteId !== String(ruleRow.modelData.id)
-                        text: "DELETE"
-                        enabled: !root.busy
-                        fontSize: Style.font.caption
-                        horizontalPadding: Style.space(8)
-                        verticalPadding: Style.space(5)
-                        onClicked: root.confirmDeleteId = String(ruleRow.modelData.id)
-                      }
-                      Item { Layout.fillWidth: true }
-                      Button {
-                        visible: root.confirmDeleteId === String(ruleRow.modelData.id)
-                        text: "CANCEL"
-                        fontSize: Style.font.caption
-                        horizontalPadding: Style.space(8)
-                        verticalPadding: Style.space(5)
-                        onClicked: root.confirmDeleteId = ""
-                      }
-                      Button {
-                        visible: root.confirmDeleteId === String(ruleRow.modelData.id)
-                        text: "CONFIRM DELETE"
-                        enabled: !root.busy
-                        fontSize: Style.font.caption
-                        horizontalPadding: Style.space(8)
-                        verticalPadding: Style.space(5)
-                        onClicked: root.removeRule(String(ruleRow.modelData.id))
+
+                      RowLayout {
+                        width: parent.width - Style.space(50)
+                        Button {
+                          text: "EDIT"
+                          enabled: !root.busy
+                          fontSize: Style.font.caption
+                          horizontalPadding: Style.space(8)
+                          verticalPadding: Style.space(5)
+                          onClicked: root.beginRule(ruleRow.modelData)
+                        }
+                        Button {
+                          visible: root.confirmDeleteId !== String(ruleRow.modelData.id)
+                          text: "DELETE"
+                          enabled: !root.busy
+                          fontSize: Style.font.caption
+                          horizontalPadding: Style.space(8)
+                          verticalPadding: Style.space(5)
+                          onClicked: root.confirmDeleteId = String(ruleRow.modelData.id)
+                        }
+                        Item { Layout.fillWidth: true }
+                        Button {
+                          visible: root.confirmDeleteId === String(ruleRow.modelData.id)
+                          text: "CANCEL"
+                          fontSize: Style.font.caption
+                          horizontalPadding: Style.space(8)
+                          verticalPadding: Style.space(5)
+                          onClicked: root.confirmDeleteId = ""
+                        }
+                        Button {
+                          visible: root.confirmDeleteId === String(ruleRow.modelData.id)
+                          text: "CONFIRM DELETE"
+                          enabled: !root.busy
+                          fontSize: Style.font.caption
+                          horizontalPadding: Style.space(8)
+                          verticalPadding: Style.space(5)
+                          onClicked: root.removeRule(String(ruleRow.modelData.id))
+                        }
                       }
                     }
-                  }
 
-                  PanelSeparator {
-                    visible: ruleRow.index < root.rules.length - 1
-                    width: parent.width
-                    foreground: root.contentForeground
-                    strength: 0.07
                   }
                 }
               }
@@ -926,7 +933,7 @@ Panel {
           Column {
             visible: root.view === "rule"
             width: parent.width
-            spacing: Style.space(16)
+            spacing: root.sectionGap
 
             Text {
               width: parent.width
@@ -939,7 +946,7 @@ Panel {
 
             Column {
               width: parent.width
-              spacing: Style.space(7)
+              spacing: root.sectionContentGap
 
               PanelSectionHeader { text: "APPLICATION"; foreground: root.contentForeground; fontFamily: root.contentFontFamily }
               SearchableDropdown {
@@ -967,7 +974,7 @@ Panel {
 
             Column {
               width: parent.width
-              spacing: Style.space(7)
+              spacing: root.sectionContentGap
 
               PanelSectionHeader { text: "WHILE FOCUSED"; foreground: root.contentForeground; fontFamily: root.contentFontFamily }
               SearchableDropdown {
@@ -984,7 +991,7 @@ Panel {
 
             Column {
               width: parent.width
-              spacing: Style.space(7)
+              spacing: root.sectionContentGap
 
               PanelSectionHeader { text: "KEYBOARDS"; foreground: root.contentForeground; fontFamily: root.contentFontFamily }
               SearchableDropdown {
@@ -1006,7 +1013,7 @@ Panel {
 
             Column {
               width: parent.width
-              spacing: Style.space(7)
+              spacing: root.sectionContentGap
 
               PanelSectionHeader { text: "WHEN FOCUS LEAVES"; foreground: root.contentForeground; fontFamily: root.contentFontFamily }
               Row {
@@ -1032,7 +1039,7 @@ Panel {
 
             Column {
               width: parent.width
-              spacing: Style.space(7)
+              spacing: root.sectionContentGap
 
               PanelSectionHeader { text: "SUPER SHORTCUTS"; foreground: root.contentForeground; fontFamily: root.contentFontFamily }
               Dropdown {

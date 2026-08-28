@@ -13,7 +13,7 @@ class PluginContractTests(unittest.TestCase):
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "io.github.olivoil.omarchy-keyboard-switcher")
         self.assertEqual(manifest["name"], "Keyboard Layout Switcher")
-        self.assertEqual(manifest["version"], "0.0.1")
+        self.assertEqual(manifest["version"], "0.0.2")
         self.assertEqual(manifest["schemaVersion"], 1)
         self.assertEqual(set(manifest["kinds"]), {"service", "bar-widget"})
         self.assertEqual(manifest["barWidget"]["defaultSection"], "right")
@@ -80,7 +80,19 @@ class PluginContractTests(unittest.TestCase):
         panel = (ROOT / "Panel.qml").read_text(encoding="utf-8")
         self.assertIn("component SectionHeading: Item", panel)
         self.assertIn("readonly property int sectionHeaderHeight", panel)
-        self.assertEqual(panel.count("\n              SectionHeading {"), 3)
+        self.assertEqual(panel.count("\n              SectionHeading {"), 4)
+
+    def test_spacing_groups_lists_more_tightly_than_sections(self) -> None:
+        panel = (ROOT / "Panel.qml").read_text(encoding="utf-8")
+        self.assertIn("readonly property int sectionGap: Style.space(12)", panel)
+        self.assertIn("readonly property int sectionContentGap: Style.space(6)", panel)
+        self.assertIn("readonly property int supportingTextGap: Style.space(2)", panel)
+        self.assertIn("readonly property int interItemGap: Style.space(1)", panel)
+        self.assertIn("id: layoutList", panel)
+        self.assertIn("id: ruleList", panel)
+        self.assertIn("height: root.interItemGap", panel)
+        self.assertIn("spacing: root.interItemGap", panel)
+        self.assertNotIn("visible: ruleRow.index < root.rules.length - 1", panel)
 
     def test_layout_badge_is_centered_as_the_hero_trailing_control(self) -> None:
         panel = (ROOT / "Panel.qml").read_text(encoding="utf-8")

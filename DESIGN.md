@@ -24,11 +24,15 @@ interaction direction lives in `docs/mockups/keyboard-policy.html`.
 - Panel content uses generous outer padding while keeping rows compact.
 - A divider is followed by a clear section inset before its heading; headings
   then sit closer to the content they introduce.
-- Use a 12/7/3 rhythm: twelve units between sections, seven between a section
-  heading and its control, and three between a label and supporting text.
+- Use a 12/6/2 rhythm: twelve units between sections, six between a section
+  heading and its control, and two between a label and supporting text.
+- Treat each list as one section control. Rows and their separators stay flush
+  inside that list instead of inheriting the heading-to-control gap.
 - Every home section uses the same fixed-height heading row. Trailing controls
   such as **Add** must not alter the title's vertical position.
-- List separators appear only between sibling rows, never after the final row.
+- Layout rows use separators between siblings. Application rules rely on
+  spacing and alignment instead of row separators.
+- Layout and application-rule lists share the same one-unit inter-item gap.
 - The current-layout badge is centered against the complete hero, not its title
   line.
 
