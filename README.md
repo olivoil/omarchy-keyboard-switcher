@@ -1,7 +1,8 @@
 # Keyboard Layout Switcher
 
-Keyboard Layout Switcher is an Omarchy panel for switching keyboard layouts. It
-uses the layouts already configured in Hyprland and XKB.
+Keyboard Layout Switcher lets you switch layouts for each keyboard, manually or
+automatically when an app is focused. It uses the layouts already configured in
+Hyprland and XKB.
 
 ![Keyboard Layout Switcher showing QWERTY and Colemak-DH](preview.png)
 
