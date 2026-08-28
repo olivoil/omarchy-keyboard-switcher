@@ -40,12 +40,8 @@ class FakeHyprRunner:
     def __call__(self, command):
         command = list(command)
         self.commands.append(command)
-        if command[:3] == ["systemctl", "is-active", "keyd.service"]:
-            return core.CommandResult(
-                0 if self.keyd_active else 3,
-                "active\n" if self.keyd_active else "inactive\n",
-                "",
-            )
+        if command == ["test", "-S", "/run/keyd.socket"]:
+            return core.CommandResult(0 if self.keyd_active else 1, "", "")
         if command[:3] == ["hyprctl", "-j", "devices"]:
             return core.CommandResult(0, json.dumps({"keyboards": self.keyboards}), "")
         if command[:4] == ["hyprctl", "-j", "getoption", "input:resolve_binds_by_sym"]:

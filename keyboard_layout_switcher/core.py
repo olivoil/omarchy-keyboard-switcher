@@ -364,8 +364,7 @@ def discover_keyboards(runner: Runner = default_runner) -> list[dict[str, Any]]:
 
 
 def _keyd_active(runner: Runner = default_runner) -> bool:
-    result = runner(["systemctl", "is-active", "keyd.service"])
-    return result.returncode == 0 and result.stdout.strip() == "active"
+    return runner(["test", "-S", "/run/keyd.socket"]).returncode == 0
 
 
 def _selected_keyboard(policy: dict[str, Any], keyboards: list[dict[str, Any]]) -> str:

@@ -63,10 +63,6 @@ such as `~/.config/xkb/symbols/colemak_dh`.
 - Hyprland with Lua configuration support
 - Two or more XKB groups if you want to switch layouts
 
-Keyboard Layout Switcher does not use keyd. If keyd is running and intercepting
-the physical keyboard, the plugin reports the conflict and disables manual
-switching.
-
 ## Install
 
 Install and enable Keyboard Layout Switcher with the standard Omarchy plugin
@@ -122,24 +118,6 @@ omarchy plugin remove io.github.olivoil.omarchy-keyboard-switcher
 
 Removal does not delete your Hyprland or XKB configuration. The small policy
 file may be removed manually if you do not want to keep application rules.
-
-## Migrating from Omakeyd
-
-On first run, Keyboard Layout Switcher copies compatible application rules and
-preferences from `~/.config/omakeyd/policy.json`. It leaves the original file in
-place.
-
-Omakeyd 0.2 installed a privileged helper and PolicyKit action. Keyboard Layout
-Switcher does not use them. After confirming your Hyprland/XKB layouts work,
-the old files can be removed:
-
-```bash
-sudo rm -f /usr/local/libexec/omakeyd-helper
-sudo rm -f /usr/share/polkit-1/actions/io.github.olivoil.omakeyd.policy
-```
-
-Do not remove an existing `/etc/keyd/*.conf` profile until you have confirmed
-that it contains no other remaps you still need.
 
 ## Command line
 
