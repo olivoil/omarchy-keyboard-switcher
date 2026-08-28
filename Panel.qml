@@ -826,28 +826,32 @@ Panel {
                       leftPadding: Style.space(45)
                       rightPadding: Style.space(5)
                       bottomPadding: root.sectionContentGap
-                      spacing: root.sectionContentGap
-
-                      Text {
-                        textFormat: Text.PlainText
-                        width: parent.width - Style.space(50)
-                        text: "Window class: " + String(ruleRow.modelData.windowClass || "")
-                          + "\nRestore on leave: " + (ruleRow.modelData.restore === false ? "No" : "Yes")
-                          + "\nShortcuts: " + root.shortcutRuleLabel(ruleRow.modelData.shortcuts)
-                        color: root.contentDim
-                        font.family: root.contentFontFamily
-                        font.pixelSize: Style.font.caption
-                        wrapMode: Text.WrapAnywhere
-                      }
 
                       RowLayout {
+                        id: expandedRuleRow
                         width: parent.width - Style.space(50)
+                        spacing: Style.space(2)
+
+                        Text {
+                          textFormat: Text.PlainText
+                          Layout.fillWidth: true
+                          text: "Window class: " + String(ruleRow.modelData.windowClass || "")
+                            + "\nRestore on leave: " + (ruleRow.modelData.restore === false ? "No" : "Yes")
+                            + "\nShortcuts: " + root.shortcutRuleLabel(ruleRow.modelData.shortcuts)
+                          color: root.contentDim
+                          font.family: root.contentFontFamily
+                          font.pixelSize: Style.font.caption
+                          wrapMode: Text.WrapAnywhere
+                        }
+
                         Button {
+                          visible: root.confirmDeleteId !== String(ruleRow.modelData.id)
                           text: "EDIT"
                           enabled: !root.busy
                           fontSize: Style.font.caption
                           horizontalPadding: Style.space(8)
                           verticalPadding: Style.space(5)
+                          Layout.alignment: Qt.AlignVCenter
                           onClicked: root.beginRule(ruleRow.modelData)
                         }
                         Button {
@@ -857,15 +861,16 @@ Panel {
                           fontSize: Style.font.caption
                           horizontalPadding: Style.space(8)
                           verticalPadding: Style.space(5)
+                          Layout.alignment: Qt.AlignVCenter
                           onClicked: root.confirmDeleteId = String(ruleRow.modelData.id)
                         }
-                        Item { Layout.fillWidth: true }
                         Button {
                           visible: root.confirmDeleteId === String(ruleRow.modelData.id)
                           text: "CANCEL"
                           fontSize: Style.font.caption
                           horizontalPadding: Style.space(8)
                           verticalPadding: Style.space(5)
+                          Layout.alignment: Qt.AlignVCenter
                           onClicked: root.confirmDeleteId = ""
                         }
                         Button {
@@ -875,6 +880,7 @@ Panel {
                           fontSize: Style.font.caption
                           horizontalPadding: Style.space(8)
                           verticalPadding: Style.space(5)
+                          Layout.alignment: Qt.AlignVCenter
                           onClicked: root.removeRule(String(ruleRow.modelData.id))
                         }
                       }

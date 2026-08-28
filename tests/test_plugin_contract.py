@@ -14,7 +14,7 @@ class PluginContractTests(unittest.TestCase):
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "io.github.olivoil.omarchy-keyboard-switcher")
         self.assertEqual(manifest["name"], "Keyboard Layout Switcher")
-        self.assertEqual(manifest["version"], "0.0.8")
+        self.assertEqual(manifest["version"], "0.0.9")
         self.assertEqual(manifest["schemaVersion"], 1)
         self.assertEqual(set(manifest["kinds"]), {"service", "bar-widget"})
         self.assertEqual(manifest["barWidget"]["defaultSection"], "right")
@@ -50,6 +50,12 @@ class PluginContractTests(unittest.TestCase):
         self.assertIn("Switch layouts when an app has focus.", panel)
         self.assertIn('visible: root.rules.length === 0', panel)
         self.assertNotIn("No application rules", panel)
+
+    def test_expanded_rule_actions_share_the_details_row(self) -> None:
+        panel = (ROOT / "Panel.qml").read_text(encoding="utf-8")
+        self.assertIn("id: expandedRuleRow", panel)
+        self.assertIn("Layout.fillWidth: true", panel)
+        self.assertNotIn("id: expandedRuleActions", panel)
 
     def test_shortcut_behavior_uses_concrete_user_language(self) -> None:
         panel = (ROOT / "Panel.qml").read_text(encoding="utf-8")
