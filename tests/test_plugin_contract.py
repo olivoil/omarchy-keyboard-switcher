@@ -14,7 +14,7 @@ class PluginContractTests(unittest.TestCase):
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "io.github.olivoil.omarchy-keyboard-switcher")
         self.assertEqual(manifest["name"], "Keyboard Layout Switcher")
-        self.assertEqual(manifest["version"], "0.0.6")
+        self.assertEqual(manifest["version"], "0.0.7")
         self.assertEqual(manifest["schemaVersion"], 1)
         self.assertEqual(set(manifest["kinds"]), {"service", "bar-widget"})
         self.assertEqual(manifest["barWidget"]["defaultSection"], "right")
