@@ -24,8 +24,8 @@ groups, switches a selected device, applies focus-based application rules, and
 controls Hyprland's shortcut-resolution preference.
 
 Layout definitions remain in the user's Hyprland and XKB configuration. Keyboard Layout Switcher
-does not provide a graphical key-mapping editor, generate XKB symbols, manage
-macros or firmware, or run a privileged keyboard service.
+does not provide a graphical key-mapping editor, generate XKB symbols, or
+manage macros or firmware.
 
 ## Register
 

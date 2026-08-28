@@ -42,8 +42,6 @@ BarWidget {
   readonly property string indicatorText: "\uf11c  " + indicatorLabel
   readonly property string indicatorTooltip: {
     if (backendError) return "Keyboard Layout Switcher\n" + backendError
-    if (snapshot.keydConflict === true)
-      return "Keyboard Layout Switcher\n" + String(snapshot.conflictMessage || "keyd is running")
     if (keyboards.length === 0) return "Keyboard Layout Switcher\nNo keyboard found"
     var lines = []
     for (var i = 0; i < keyboards.length; i++)
@@ -222,8 +220,7 @@ BarWidget {
     fontSize: Style.font.caption
     horizontalMargin: 7
     active: root.opened || root.backendBusy
-    dimmed: root.backendReady && (root.backendError !== "" || root.keyboards.length === 0
-      || root.snapshot.keydConflict === true)
+    dimmed: root.backendReady && (root.backendError !== "" || root.keyboards.length === 0)
     tooltipText: root.indicatorTooltip
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.RightButton) root.cycleLayout(1)

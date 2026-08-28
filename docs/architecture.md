@@ -1,6 +1,6 @@
 # Architecture
 
-Keyboard Layout Switcher is an unprivileged Quickshell plugin over Hyprland's existing XKB
+Keyboard Layout Switcher is a Quickshell plugin over Hyprland's existing XKB
 configuration.
 
 ```text
@@ -38,9 +38,6 @@ Service.qml ─── focus and reload events ───┘                    �
 4. Run `hyprctl switchxkblayout <device> <index>` as an argument vector.
 5. Read the device state back and verify its active index.
 6. Persist the remembered group only after verification succeeds.
-
-No shell, `sudo`, `pkexec`, PolicyKit action, system helper, or service under
-`/etc` or `/usr` is involved.
 
 ## Application rules
 

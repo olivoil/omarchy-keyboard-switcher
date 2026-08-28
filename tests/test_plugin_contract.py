@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -13,7 +14,7 @@ class PluginContractTests(unittest.TestCase):
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "io.github.olivoil.omarchy-keyboard-switcher")
         self.assertEqual(manifest["name"], "Keyboard Layout Switcher")
-        self.assertEqual(manifest["version"], "0.0.4")
+        self.assertEqual(manifest["version"], "0.0.5")
         self.assertEqual(manifest["schemaVersion"], 1)
         self.assertEqual(set(manifest["kinds"]), {"service", "bar-widget"})
         self.assertEqual(manifest["barWidget"]["defaultSection"], "right")
@@ -120,27 +121,30 @@ class PluginContractTests(unittest.TestCase):
         backend = ROOT / "bin" / "keyboard-layout-switcher"
         self.assertTrue(backend.stat().st_mode & 0o111)
 
-    def test_plugin_contains_no_privileged_execution_path(self) -> None:
-        sources = "\n".join(
-            (ROOT / path).read_text(encoding="utf-8")
-            for path in (
-                "KeyboardLayoutSwitcher.qml",
-                "Panel.qml",
-                "Service.qml",
-                "keyboard_layout_switcher/core.py",
-                "bin/keyboard-layout-switcher",
-            )
+    def test_repository_contains_no_obsolete_backend_artifacts(self) -> None:
+        blocked = (
+            re.compile(r"\b" + "key" + r"d\b", re.IGNORECASE),
+            re.compile("oma" + "key" + "d", re.IGNORECASE),
+            re.compile("policy" + "kit", re.IGNORECASE),
+            re.compile("pk" + "exec", re.IGNORECASE),
+            re.compile(r"\bsu" + r"do\b", re.IGNORECASE),
+            re.compile("system" + "ctl", re.IGNORECASE),
+            re.compile("lib" + "exec", re.IGNORECASE),
+            re.compile("allow_" + "active", re.IGNORECASE),
+            re.compile("privileg" + r"(?:e|ed)", re.IGNORECASE),
         )
-        self.assertNotIn("pkexec", sources)
-        self.assertNotIn("allow_active", sources)
-        self.assertNotIn("/usr/local/libexec", sources)
-        self.assertNotIn("/usr/share/polkit-1", sources)
-        for name in (
-            "omakeyd-helper",
-            "omakeyd-setup",
-            "io.github.olivoil.omakeyd.policy",
-        ):
-            self.assertFalse((ROOT / "helper" / name).exists())
+        findings = []
+        text_suffixes = {".json", ".md", ".py", ".qml", ".sh", ".html"}
+        for path in ROOT.rglob("*"):
+            if not path.is_file() or ".git" in path.parts:
+                continue
+            if path.suffix not in text_suffixes and path.name != "keyboard-layout-switcher":
+                continue
+            content = path.read_text(encoding="utf-8")
+            for pattern in blocked:
+                if pattern.search(content):
+                    findings.append(f"{path.relative_to(ROOT)}: {pattern.pattern}")
+        self.assertEqual(findings, [])
 
     def test_widget_marks_the_open_panel_as_active(self) -> None:
         widget = (ROOT / "KeyboardLayoutSwitcher.qml").read_text(encoding="utf-8")

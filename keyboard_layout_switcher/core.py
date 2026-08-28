@@ -69,11 +69,6 @@ def policy_path() -> Path:
     return Path(override) if override else config_home() / "omarchy-keyboard-switcher" / "policy.json"
 
 
-def legacy_policy_paths() -> tuple[Path, ...]:
-    legacy_root = config_home() / "omakeyd"
-    return (legacy_root / "policy.json", legacy_root / "config.json")
-
-
 def input_config_path() -> Path:
     return Path(
         os.environ.get(
@@ -124,27 +119,9 @@ def save_policy(policy: dict[str, Any], path: Path | None = None) -> None:
     atomic_write_text(target, json.dumps(policy, indent=2, sort_keys=True) + "\n")
 
 
-def _migrate_policy(loaded: dict[str, Any]) -> dict[str, Any]:
+def _normalise_policy(loaded: dict[str, Any]) -> dict[str, Any]:
     policy = empty_policy()
-    version = int(loaded.get("version", 0) or 0)
-    if version == POLICY_VERSION:
-        policy.update(loaded)
-    else:
-        selected = loaded.get("selectedKeyboard") or loaded.get("selectedProfile")
-        if selected:
-            policy["selectedKeyboard"] = str(selected)
-        profiles = loaded.get("profiles")
-        if isinstance(profiles, dict):
-            for device, profile in profiles.items():
-                if isinstance(profile, dict) and profile.get("lastLayout"):
-                    layout = str(profile["lastLayout"])
-                    if layout == "colemak-dh-yoga":
-                        layout = "colemak_dh"
-                    elif layout == "colemak-dh":
-                        layout = "colemak_dh"
-                    elif layout == "qwerty":
-                        layout = "us"
-                    policy["lastLayouts"][str(device)] = layout
+    policy.update(loaded)
 
     policy["version"] = POLICY_VERSION
     if not isinstance(policy.get("lastLayouts"), dict):
@@ -160,17 +137,10 @@ def _migrate_policy(loaded: dict[str, Any]) -> dict[str, Any]:
 
 def load_policy(path: Path | None = None) -> dict[str, Any]:
     target = path or policy_path()
-    source = target
-    if not source.exists() and path is None:
-        candidates = (target.with_name("config.json"),) + legacy_policy_paths()
-        for candidate in candidates:
-            if candidate.exists():
-                source = candidate
-                break
-    if not source.exists():
+    if not target.exists():
         return empty_policy()
     try:
-        loaded = json.loads(source.read_text(encoding="utf-8"))
+        loaded = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise KeyboardLayoutSwitcherError(
             "invalid-policy",
@@ -181,10 +151,10 @@ def load_policy(path: Path | None = None) -> dict[str, Any]:
         raise KeyboardLayoutSwitcherError(
             "invalid-policy", "Keyboard Layout Switcher policy must be a JSON object"
         )
-    migrated = _migrate_policy(loaded)
-    if migrated != loaded or source != target:
-        save_policy(migrated, target)
-    return migrated
+    normalised = _normalise_policy(loaded)
+    if normalised != loaded:
+        save_policy(normalised, target)
+    return normalised
 
 
 def _command_detail(result: CommandResult) -> str:
@@ -363,10 +333,6 @@ def discover_keyboards(runner: Runner = default_runner) -> list[dict[str, Any]]:
     return result
 
 
-def _keyd_active(runner: Runner = default_runner) -> bool:
-    return runner(["test", "-S", "/run/keyd.socket"]).returncode == 0
-
-
 def _selected_keyboard(policy: dict[str, Any], keyboards: list[dict[str, Any]]) -> str:
     configured = str(policy.get("selectedKeyboard") or "")
     if any(item["id"] == configured for item in keyboards):
@@ -455,7 +421,6 @@ def snapshot(runner: Runner = default_runner, path: Path | None = None) -> dict[
         policy["selectedKeyboard"] = selected
         save_policy(policy, path)
     shortcut = _shortcut_mode(runner, str(policy.get("shortcutMode") or "follow"))
-    keyd = _keyd_active(runner)
     return {
         "ok": True,
         "version": POLICY_VERSION,
@@ -466,8 +431,6 @@ def snapshot(runner: Runner = default_runner, path: Path | None = None) -> dict[
         "activeRuleId": str(policy.get("focus", {}).get("ruleId") or ""),
         "rulePaused": bool(policy.get("focus", {}).get("paused")),
         "shortcutMode": shortcut,
-        "keydConflict": keyd,
-        "conflictMessage": "keyd is running and may intercept the physical keyboard" if keyd else "",
         "policyPath": str(path or policy_path()),
         "inputConfigPath": str(input_config_path()),
     }
@@ -528,8 +491,6 @@ def switch_layout(
     runner: Runner = default_runner,
     path: Path | None = None,
 ) -> dict[str, Any]:
-    if _keyd_active(runner):
-        raise KeyboardLayoutSwitcherError("keyd-conflict", "keyd is running", "Stop keyd before switching with Hyprland")
     policy = load_policy(path)
     result = _switch_device(keyboard_id, layout_id, runner)
     focus = policy.get("focus", {})
@@ -770,7 +731,6 @@ def doctor(runner: Runner = default_runner, path: Path | None = None) -> dict[st
         "ok": True,
         "hyprland": True,
         "keyboards": len(payload["keyboards"]),
-        "keydConflict": payload["keydConflict"],
         "policyPath": payload["policyPath"],
     }
 

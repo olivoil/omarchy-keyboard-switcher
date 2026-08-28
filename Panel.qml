@@ -518,27 +518,6 @@ Panel {
             }
 
             Column {
-              visible: root.snapshot.keydConflict === true
-              width: parent.width
-              spacing: Style.space(8)
-
-              PanelSeparator { foreground: root.contentForeground }
-              PanelSectionHeader {
-                text: "KEYD IS RUNNING"
-                foreground: root.contentUrgent
-                fontFamily: root.contentFontFamily
-              }
-              Text {
-                width: parent.width
-                text: String(root.snapshot.conflictMessage || "keyd may intercept the physical keyboard.")
-                color: root.contentForeground
-                font.family: root.contentFontFamily
-                font.pixelSize: Style.font.body
-                wrapMode: Text.WordWrap
-              }
-            }
-
-            Column {
               visible: root.selectedKeyboard
               width: parent.width
               spacing: root.sectionContentGap
@@ -594,7 +573,6 @@ Panel {
                         : "transparent"
 
                       readonly property bool canSwitch: !root.busy
-                        && root.snapshot.keydConflict !== true
                         && layoutRow.modelData.current !== true
 
                       Behavior on color { ColorAnimation { duration: 120 } }

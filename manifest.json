@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.olivoil.omarchy-keyboard-switcher",
   "name": "Keyboard Layout Switcher",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "author": "Olivier Melcher",
   "description": "Switch keyboard layouts for each keyboard, manually or automatically when an app is focused.",
   "license": "MIT",

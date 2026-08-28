@@ -29,9 +29,8 @@ def keyboard(
 
 
 class FakeHyprRunner:
-    def __init__(self, keyboards=None, keyd_active: bool = False, fail_verify: bool = False):
+    def __init__(self, keyboards=None, fail_verify: bool = False):
         self.keyboards = keyboards or [keyboard()]
-        self.keyd_active = keyd_active
         self.fail_verify = fail_verify
         self.shortcut_follow = True
         self.window_class = ""
@@ -40,8 +39,6 @@ class FakeHyprRunner:
     def __call__(self, command):
         command = list(command)
         self.commands.append(command)
-        if command == ["test", "-S", "/run/keyd.socket"]:
-            return core.CommandResult(0 if self.keyd_active else 1, "", "")
         if command[:3] == ["hyprctl", "-j", "devices"]:
             return core.CommandResult(0, json.dumps({"keyboards": self.keyboards}), "")
         if command[:4] == ["hyprctl", "-j", "getoption", "input:resolve_binds_by_sym"]:
@@ -103,32 +100,6 @@ class KeyboardLayoutSwitcherCoreTests(unittest.TestCase):
                 main=False,
             ),
         ]
-
-    def test_first_run_migrates_the_legacy_omakeyd_policy(self) -> None:
-        legacy = self.root / "omakeyd" / "policy.json"
-        legacy.parent.mkdir(parents=True)
-        legacy.write_text(
-            json.dumps(
-                {
-                    "version": core.POLICY_VERSION,
-                    "selectedKeyboard": "at-translated-set-2-keyboard",
-                    "lastLayouts": {"at-translated-set-2-keyboard": "colemak_dh"},
-                    "shortcutMode": "primary",
-                    "rules": [{"id": "obsidian"}],
-                    "focus": {},
-                }
-            ),
-            encoding="utf-8",
-        )
-
-        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root)}, clear=True):
-            migrated = core.load_policy()
-            target = core.policy_path()
-
-        self.assertEqual(migrated["shortcutMode"], "primary")
-        self.assertEqual(migrated["rules"], [{"id": "obsidian"}])
-        self.assertTrue(target.is_file())
-        self.assertTrue(legacy.is_file())
 
     def test_snapshot_uses_each_devices_configured_layouts(self) -> None:
         runner = FakeHyprRunner(
@@ -340,13 +311,6 @@ class KeyboardLayoutSwitcherCoreTests(unittest.TestCase):
 
         core.focus_update("terminal", runner, self.policy)
         self.assertTrue(runner.shortcut_follow)
-
-    def test_keyd_conflict_is_visible_and_blocks_switching(self) -> None:
-        runner = FakeHyprRunner(keyd_active=True)
-        self.assertTrue(core.snapshot(runner, self.policy)["keydConflict"])
-        with self.assertRaisesRegex(core.KeyboardLayoutSwitcherError, "keyd is running"):
-            core.switch_layout("at-translated-set-2-keyboard", "colemak_dh", runner, self.policy)
-
 
 if __name__ == "__main__":
     unittest.main()
